@@ -88,7 +88,7 @@ services:
 
 
   backend:
-    image: "ghcr.io/fyp-low-resource-ocr/sripage-backend:${APP_VERSION:?set APP_VERSION}"
+    image: "ghcr.io/fyp-low-resource-ocr/sripage-backend:${BACKEND_VERSION:?set BACKEND_VERSION}"
     restart: unless-stopped
     init: true
 
@@ -132,7 +132,7 @@ services:
 
 
   worker:
-    image: "ghcr.io/fyp-low-resource-ocr/sripage-backend:${APP_VERSION:?set APP_VERSION}"
+    image: "ghcr.io/fyp-low-resource-ocr/sripage-backend:${BACKEND_VERSION:?set BACKEND_VERSION}"
     restart: unless-stopped
     init: true
     command: node dist/worker-main
@@ -161,7 +161,7 @@ services:
 
 
   frontend:
-    image: "ghcr.io/fyp-low-resource-ocr/sripage-frontend:${APP_VERSION:?set APP_VERSION}"
+    image: "ghcr.io/fyp-low-resource-ocr/sripage-frontend:${FRONTEND_VERSION:?set FRONTEND_VERSION}"
     restart: unless-stopped
     init: true
 

@@ -10,8 +10,33 @@ permissions:
   packages: write
 
 jobs:
+  changes:
+    name: Detect changed components
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+      deploy: ${{ steps.filter.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            backend:
+              - 'backend/**'
+              - '.github/workflows/docker-images.yml'
+            frontend:
+              - 'frontend/**'
+              - '.github/workflows/docker-images.yml'
+            deploy:
+              - 'deploy/**'
+              - '.github/workflows/docker-images.yml'
+
   build-backend:
     name: Build Backend Image
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
 
     steps:
@@ -46,6 +71,8 @@ jobs:
 
   build-frontend:
     name: Build Frontend Image
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
 
     steps:
@@ -83,10 +110,20 @@ jobs:
     name: Deploy Production
 
     needs:
+      - changes
       - build-backend
       - build-frontend
 
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: >-
+      always() &&
+      needs.changes.result == 'success' &&
+      (
+        needs.changes.outputs.backend == 'true' ||
+        needs.changes.outputs.frontend == 'true' ||
+        needs.changes.outputs.deploy == 'true'
+      ) &&
+      (needs.build-backend.result == 'success' || needs.build-backend.result == 'skipped') &&
+      (needs.build-frontend.result == 'success' || needs.build-frontend.result == 'skipped')
 
     runs-on:
       - self-hosted
@@ -118,8 +155,29 @@ jobs:
             deploy/compose.prod.yml \
             /home/sripage-deploy/SriPage-Platform/compose.prod.yml
 
-          printf 'APP_VERSION=%s\n' "$GITHUB_SHA" \
-            > /home/sripage-deploy/SriPage-Platform/version.env
+          cd /home/sripage-deploy/SriPage-Platform
+
+          backend_version="$(sed -n 's/^BACKEND_VERSION=//p' version.env | tail -n 1)"
+          frontend_version="$(sed -n 's/^FRONTEND_VERSION=//p' version.env | tail -n 1)"
+          legacy_version="$(sed -n 's/^APP_VERSION=//p' version.env | tail -n 1)"
+          : "${backend_version:=${legacy_version:-latest}}"
+          : "${frontend_version:=${legacy_version:-latest}}"
+          previous_backend_version="$backend_version"
+          previous_frontend_version="$frontend_version"
+
+          if [[ "${{ needs.changes.outputs.backend }}" == "true" ]]; then
+            backend_version="$GITHUB_SHA"
+          fi
+          if [[ "${{ needs.changes.outputs.frontend }}" == "true" ]]; then
+            frontend_version="$GITHUB_SHA"
+          fi
+
+          printf 'BACKEND_VERSION=%s\nFRONTEND_VERSION=%s\nPREVIOUS_BACKEND_VERSION=%s\nPREVIOUS_FRONTEND_VERSION=%s\n' \
+            "${backend_version}" "${frontend_version}" \
+            "${previous_backend_version}" "${previous_frontend_version}" >> "$GITHUB_ENV"
+
+          printf 'BACKEND_VERSION=%s\nFRONTEND_VERSION=%s\n' \
+            "$backend_version" "$frontend_version" > version.env
 
           chmod 600 \
             /home/sripage-deploy/SriPage-Platform/version.env
@@ -163,3 +221,27 @@ jobs:
             --env-file .env \
             --env-file version.env \
             ps
+
+      - name: Remove unused Docker images
+        working-directory: /home/sripage-deploy/SriPage-Platform
+        run: |
+          keep_images() {
+            local repository="$1"
+            local current_version="$2"
+            local previous_version="$3"
+
+            docker image ls "$repository" --format '{{.Repository}}:{{.Tag}}' |
+              while read -r image; do
+                tag="${image##*:}"
+                if [[ "$tag" != "latest" && "$tag" != "$current_version" && "$tag" != "$previous_version" ]]; then
+                  docker image rm "$image" || true
+                fi
+              done
+          }
+
+          keep_images \
+            ghcr.io/fyp-low-resource-ocr/sripage-backend \
+            "$BACKEND_VERSION" "$PREVIOUS_BACKEND_VERSION"
+          keep_images \
+            ghcr.io/fyp-low-resource-ocr/sripage-frontend \
+            "$FRONTEND_VERSION" "$PREVIOUS_FRONTEND_VERSION"
