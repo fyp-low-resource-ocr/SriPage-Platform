@@ -24,8 +24,9 @@ export class AnonymousSessionService {
 
   private issueToken(response: Response): string {
     const token = randomBytes(TOKEN_BYTES).toString('hex');
-    const secure =
-      this.config.get('NODE_ENV') === 'production' ? '; Secure' : '';
+    const secure = this.config.get('COOKIE_SECURE', 'false') === 'true'
+      ? '; Secure'
+      : '';
     response.append(
       'Set-Cookie',
       `${ANONYMOUS_SESSION_COOKIE}=${token}; Max-Age=${MAX_AGE_SECONDS}; Path=/; HttpOnly; SameSite=Lax${secure}`,
