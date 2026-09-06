@@ -81,7 +81,7 @@ services:
 
     ports:
       - "127.0.0.1:${MINIO_HOST_PORT:-9100}:9000"
-      - "127.0.0.1:${MINIO_CONSOLE_HOST_PORT:-9101}:9001"
+      - "${MINIO_CONSOLE_HOST_PORT:-9101}:9001"
 
     networks:
       - internal
@@ -136,7 +136,7 @@ services:
     init: true
 
     ports:
-      - "127.0.0.1:${FRONTEND_HOST_PORT:-3101}:3000"
+      - "${FRONTEND_HOST_PORT:-3101}:3000"
 
     depends_on:
       backend:
