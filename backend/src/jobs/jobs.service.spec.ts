@@ -5,7 +5,6 @@ jest.mock('@nestjs/typeorm', () => ({
 }));
 jest.mock('./job.entity', () => ({}));
 jest.mock('../parsers/parser.service', () => ({}));
-jest.mock('../storage/storage.service', () => ({}));
 jest.mock('../queue/queue.module', () => ({
   PARSE_QUEUE_TOKEN: 'PARSE_QUEUE',
 }));

@@ -9,7 +9,6 @@ jest.mock('@nestjs/typeorm', () => ({
 jest.mock('../jobs/job.entity', () => ({}));
 jest.mock('../jobs/jobs.service', () => ({}));
 jest.mock('../parsers/parser.service', () => ({}));
-jest.mock('../storage/storage.service', () => ({}));
 jest.mock('../queue/queue.module', () => ({ PARSE_QUEUE: 'parse' }));
 
 describe('WorkerService pipeline', () => {

@@ -62,8 +62,8 @@ services:
       - internal
 
 
-  minio:
-    image: "${MINIO_IMAGE:-minio/minio:latest}"
+  silo:
+    image: "${SILO_IMAGE:-docker.io/pgsty/silo:RELEASE.2026-12-07T07-00-00Z}"
     restart: unless-stopped
 
     command:
@@ -73,15 +73,21 @@ services:
       - ":9001"
 
     environment:
-      MINIO_ROOT_USER: "${MINIO_ACCESS_KEY:?set MINIO_ACCESS_KEY}"
-      MINIO_ROOT_PASSWORD: "${MINIO_SECRET_KEY:?set MINIO_SECRET_KEY}"
+      MINIO_ROOT_USER: "${STORAGE_ACCESS_KEY:?set STORAGE_ACCESS_KEY}"
+      MINIO_ROOT_PASSWORD: "${STORAGE_SECRET_KEY:?set STORAGE_SECRET_KEY}"
 
     volumes:
       - minio_data:/data
 
     ports:
-      - "127.0.0.1:${MINIO_HOST_PORT:-9100}:9000"
-      - "${MINIO_CONSOLE_HOST_PORT:-9101}:9001"
+      - "127.0.0.1:${SILO_HOST_PORT:-9100}:9000"
+      - "${SILO_CONSOLE_HOST_PORT:-9101}:9001"
+
+    healthcheck:
+      test: ["CMD", "silo", "healthcheck", "ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
     networks:
       - internal
@@ -102,14 +108,12 @@ services:
 
       REDIS_URL: "redis://:${REDIS_PASSWORD}@redis:6379"
 
-      MINIO_ENDPOINT: minio
-      MINIO_PORT: 9000
+      STORAGE_ENDPOINT: http://silo:9000
+      STORAGE_PUBLIC_ENDPOINT: "${STORAGE_PUBLIC_ENDPOINT:-http://localhost:9100}"
+      STORAGE_BUCKET: "${STORAGE_BUCKET:-sripage}"
 
-      MINIO_PUBLIC_ENDPOINT: "${MINIO_PUBLIC_ENDPOINT:-localhost}"
-      MINIO_PUBLIC_PORT: "${MINIO_PUBLIC_PORT:-9000}"
-
-      MINIO_ACCESS_KEY: "${MINIO_ACCESS_KEY}"
-      MINIO_SECRET_KEY: "${MINIO_SECRET_KEY}"
+      STORAGE_ACCESS_KEY: "${STORAGE_ACCESS_KEY}"
+      STORAGE_SECRET_KEY: "${STORAGE_SECRET_KEY}"
 
       CORS_ORIGIN: "${CORS_ORIGIN:-http://localhost:3001}"
 
@@ -120,8 +124,8 @@ services:
       redis:
         condition: service_healthy
 
-      minio:
-        condition: service_started
+      silo:
+        condition: service_healthy
 
     stop_grace_period: 30s
 

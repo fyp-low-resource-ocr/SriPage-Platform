@@ -11,7 +11,7 @@ import { randomUUID } from 'crypto';
 import { QueryDeepPartialEntity, Repository } from 'typeorm';
 import { ParserService } from '../parsers/parser.service';
 import { PARSE_QUEUE_TOKEN } from '../queue/queue.module';
-import { StorageService } from '../storage/storage.service';
+import { OBJECT_STORAGE, type ObjectStorage } from '../storage/object-storage';
 import { CreateJobDto, PresignUploadDto } from './jobs.dto';
 import { Job } from './job.entity';
 import { AnonymousSessionService } from './anonymous-session.service';
@@ -21,7 +21,7 @@ export class JobsService {
   constructor(
     @InjectRepository(Job) private readonly repo: Repository<Job>,
     @Inject(PARSE_QUEUE_TOKEN) private readonly queue: Queue,
-    private readonly storage: StorageService,
+    @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     private readonly parsers: ParserService,
     private readonly sessions: AnonymousSessionService,
   ) {}

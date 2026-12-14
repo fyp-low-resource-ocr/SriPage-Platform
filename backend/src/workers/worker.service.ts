@@ -1,4 +1,9 @@
-import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Job as QueueJob, Worker } from 'bullmq';
@@ -7,7 +12,7 @@ import { JobsService } from '../jobs/jobs.service';
 import { Job, type JobPipeline } from '../jobs/job.entity';
 import { PARSE_QUEUE } from '../queue/queue.module';
 import { ParserService } from '../parsers/parser.service';
-import { StorageService } from '../storage/storage.service';
+import { OBJECT_STORAGE, type ObjectStorage } from '../storage/object-storage';
 
 @Injectable()
 export class WorkerService implements OnModuleInit, OnModuleDestroy {
@@ -17,7 +22,7 @@ export class WorkerService implements OnModuleInit, OnModuleDestroy {
     @InjectRepository(Job) private readonly repo: Repository<Job>,
     private readonly jobs: JobsService,
     private readonly parsers: ParserService,
-    private readonly storage: StorageService,
+    @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
   ) {}
   onModuleInit() {
     if (this.config.get('WORKER_ENABLED', 'false') !== 'true') return;

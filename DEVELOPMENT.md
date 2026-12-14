@@ -13,17 +13,17 @@ SriPage contains:
 | NestJS worker | BullMQ consumer and parser execution | No HTTP port |
 | PostgreSQL | Durable job state and JSONB results | localhost:5432 |
 | Redis | BullMQ queue state | localhost:6379 |
-| MinIO | PDF inputs and JSON result artifacts | http://localhost:9000 |
-| MinIO Console | Object browser | http://localhost:9001 |
+| Silo | PDF inputs and JSON result artifacts | http://localhost:9000 |
+| Silo Console | Object browser | http://localhost:9001 |
 
 The request lifecycle is:
 
 1. The client calls `POST /uploads/presign`.
-2. The client uploads the PDF directly to MinIO with the returned URL.
+2. The client uploads the PDF directly to Silo with the returned URL.
 3. The client calls `POST /jobs` to finalize the upload.
 4. The API saves a `queued` job in PostgreSQL and adds a message to the `pdf-parsing` BullMQ queue.
 5. The worker changes the job to `processing`.
-6. The worker resolves the parser method, runs it, and stores the output in PostgreSQL JSONB and MinIO.
+6. The worker resolves the parser method, runs it, and stores the output in PostgreSQL JSONB and Silo.
 7. The worker changes the job to `completed`, or `failed` with an error message.
 8. The frontend polls `GET /jobs/:id` while the job is active.
 
@@ -39,12 +39,12 @@ Current parser:
 backend/src/jobs/       Job entity, DTOs, controller, and queue position logic
 backend/src/parsers/    Parser contract, registry, and dummy VLM parser
 backend/src/queue/      BullMQ queue definition
-backend/src/storage/    MinIO client and presigned URLs
+backend/src/storage/    Silo client and presigned URLs
 backend/src/workers/    BullMQ worker processor
 backend/src/main.ts     HTTP API entrypoint
 backend/src/worker-main.ts  Worker entrypoint
 frontend/app/page.tsx   Dashboard UI
-docker-compose.dev.yml  PostgreSQL, Redis, and MinIO
+docker-compose.dev.yml  PostgreSQL, Redis, and Silo
 docker-compose.prod.yml Full production stack
 ```
 
@@ -84,8 +84,8 @@ Development credentials:
 | PostgreSQL database | `sripage` |
 | PostgreSQL user | `sripage` |
 | PostgreSQL password | `sripage` |
-| MinIO username | `minio` |
-| MinIO password | `miniosecret` |
+| Silo username | `minio` |
+| Silo password | `miniosecret` |
 | Redis password | none |
 
 ### 4.2 Configure and start the API
@@ -131,7 +131,7 @@ pnpm dev
 
 Open `http://localhost:3001`.
 
-## 5. Inspect MinIO
+## 5. Inspect Silo
 
 ### 5.1 Web console
 
@@ -143,24 +143,24 @@ Open `http://localhost:3001`.
 
 The backend creates the `sripage` bucket during startup.
 
-### 5.2 MinIO command-line inspection
+### 5.2 Silo command-line inspection
 
-The MinIO container includes `mc`. Configure a local alias:
+The Silo container includes `mcli`. Configure a local alias:
 
 ```bash
-docker compose -f docker-compose.dev.yml exec minio mc alias set local http://localhost:9000 minio miniosecret
+docker compose -f docker-compose.dev.yml exec silo mcli alias set local http://localhost:9000 minio miniosecret
 ```
 
 List all objects:
 
 ```bash
-docker compose -f docker-compose.dev.yml exec minio mc ls --recursive local/sripage
+docker compose -f docker-compose.dev.yml exec silo mcli ls --recursive local/sripage
 ```
 
 Copy a result artifact out of the container:
 
 ```bash
-docker compose -f docker-compose.dev.yml exec minio mc cp local/sripage/results/JOB_ID.json /tmp/result.json
+docker compose -f docker-compose.dev.yml exec silo mcli cp local/sripage/results/JOB_ID.json /tmp/result.json
 ```
 
 For browser access, `GET /jobs/:id/result` returns a temporary presigned download URL.
@@ -289,13 +289,13 @@ UPLOAD_URL=$(echo "$PRESIGN" | jq -r .uploadUrl)
 
 The URL is temporary. The response contains an object key such as `inputs/UUID-document.pdf`.
 
-### 8.3 Upload directly to MinIO
+### 8.3 Upload directly to Silo
 
 ```bash
 curl -i -X PUT "$UPLOAD_URL" -H 'Content-Type: application/pdf' --upload-file "$FILE"
 ```
 
-A successful upload returns HTTP 200. At this point the PDF exists in MinIO, but no parsing job exists yet.
+A successful upload returns HTTP 200. At this point the PDF exists in Silo, but no parsing job exists yet.
 
 ### 8.4 Finalize and enqueue the job
 
@@ -329,7 +329,7 @@ Read the PostgreSQL JSONB result through the API:
 curl -s "$API/jobs/$JOB_ID" | jq .result
 ```
 
-Request the MinIO artifact URL:
+Request the Silo artifact URL:
 
 ```bash
 RESULT_URL=$(curl -s "$API/jobs/$JOB_ID/result" | jq -r .url)
@@ -431,14 +431,13 @@ cp .env.example .env
 Set at least:
 
 - `POSTGRES_PASSWORD`
-- `MINIO_ACCESS_KEY`
-- `MINIO_SECRET_KEY`
-- `MINIO_PUBLIC_ENDPOINT`
-- `MINIO_PUBLIC_PORT`
+- `STORAGE_ACCESS_KEY`
+- `STORAGE_SECRET_KEY`
+- `STORAGE_PUBLIC_ENDPOINT`
 - `NEXT_PUBLIC_API_URL`
 - `CORS_ORIGIN`
 
-`MINIO_PUBLIC_ENDPOINT` must be reachable by the browser. The backend uses the internal Compose hostname `minio` for object operations, while presigned URLs use the public endpoint.
+`STORAGE_PUBLIC_ENDPOINT` must be a browser-reachable URL including its scheme and any nonstandard port. Compose uses `http://silo:9000` internally. For remote deployments behind a reverse proxy, use the external HTTPS URL and preserve its host when forwarding signed requests.
 
 Start the stack:
 
@@ -475,7 +474,7 @@ docker compose -f docker-compose.dev.yml exec redis redis-cli ping
 
 Use `redis://localhost:6379` for host processes and `redis://redis:6379` inside Compose.
 
-### MinIO upload fails
+### Silo upload fails
 
 Verify that the `sripage` bucket exists and that the hostname in the presigned URL is reachable by the browser or curl client. Local URLs should normally use `localhost:9000`.
 
@@ -490,7 +489,7 @@ docker compose -f docker-compose.dev.yml exec redis redis-cli --scan --pattern '
 
 ### A job stays processing
 
-The dummy parser intentionally waits ten seconds. Check the worker process and MinIO connectivity. A result artifact should appear under `results/` after successful completion.
+The dummy parser intentionally waits ten seconds. Check the worker process and Silo connectivity. A result artifact should appear under `results/` after successful completion.
 
 ### Frontend cannot reach the API
 
