@@ -78,6 +78,13 @@ export class JobsService {
       throw new NotFoundException('Result is not ready');
     return { url: await this.storage.presignDownload(job.resultObjectKey) };
   }
+  async getDetails(id: string, ownerHash: string) {
+    const job = await this.get(id, ownerHash);
+    if (job.status !== 'queued') return job;
+
+    await this.refreshPositions();
+    return this.get(id, ownerHash);
+  }
   async cancel(id: string, ownerHash: string) {
     const job = await this.get(id, ownerHash);
     if (job.status !== 'queued') {

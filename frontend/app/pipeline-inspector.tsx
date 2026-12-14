@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { useEffect, useState } from "react";
 
 export type Job = {
@@ -68,14 +69,12 @@ export function PipelineInspector({
   cancelling,
   cancelError,
   onCancel,
-  onBack,
 }: {
   job: Job;
   stale: boolean;
   cancelling: boolean;
   cancelError: string;
   onCancel: () => void;
-  onBack: () => void;
 }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [now, setNow] = useState<number | null>(null);
@@ -180,9 +179,9 @@ export function PipelineInspector({
 
   return (
     <section className="pipeline-screen" aria-labelledby="pipeline-title">
-      <button className="pipeline-back" type="button" onClick={onBack}>
+      <Link className="pipeline-back" href="/">
         ← Back to files
-      </button>
+      </Link>
       <header className="pipeline-overview">
         <div className="pipeline-heading">
           <div>

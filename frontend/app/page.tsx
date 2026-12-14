@@ -5,94 +5,17 @@ import {
   DragEvent,
   useCallback,
   useEffect,
-  useMemo,
-  useRef,
-  useSyncExternalStore,
   useState,
 } from "react";
 
-import { isActiveJob, PipelineInspector, type Job } from "./pipeline-inspector";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Icon } from "./header";
+import { isActiveJob, type Job } from "./pipeline-inspector";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000";
 const ACCEPT =
   ".pdf,.csv,.xlsx,.json,application/pdf,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/json";
-const THEME_EVENT = "sripage-theme-change";
-const themeStore = {
-  subscribe: (onChange: () => void) => {
-    window.addEventListener(THEME_EVENT, onChange);
-    window.addEventListener("storage", onChange);
-    return () => {
-      window.removeEventListener(THEME_EVENT, onChange);
-      window.removeEventListener("storage", onChange);
-    };
-  },
-  getSnapshot: (): "dark" | "light" => {
-    const stored = window.localStorage.getItem("sripage-theme");
-    return stored === "light" ? "light" : "dark";
-  },
-  getServerSnapshot: () => "dark" as const,
-};
-
-const ICON_PATHS: Record<string, string> = {
-  notifications: "M12 22c1.1 0 1.99-.9 1.99-2h-3.98c0 1.1.89 2 1.99 2ZM18 16v-5c0-3.07-1.63-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5S10.5 3.17 10.5 4v.68C7.62 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2Z",
-  account_circle: "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2Zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3Zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22Z",
-  cloud_upload: "M17.88 10.432A5.992 5.992 0 0 0 12 5.6a6 6 0 0 0-5.88 4.832A4.795 4.795 0 0 0 7.2 20h10.4a4.8 4.8 0 0 0 .28-9.568ZM12.8 12.8V16h-1.6v-3.2H8.8l3.2-3.2 3.2 3.2h-2.4Z",
-  insert_drive_file: "M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6Zm1 7V3.5L18.5 9H15Z",
-  trending_up: "m16 6 2.29 2.29-4.88 4.88-4-4L2 16.59 3.41 18l6-6 4 4 6.3-6.29L22 12V6h-6Z",
-  timer: "M15 1H9v2h6V1Zm-1 13h-4V8h2v4h2v2Zm4.03-8.03 1.42-1.42a10.04 10.04 0 0 0-1.41-1.18l-1.42 1.42A8.94 8.94 0 0 0 12 3a9 9 0 1 0 9 9c0-2.2-.79-4.21-2.1-5.78l-1.42 1.42A7 7 0 1 1 12 5c1.56 0 3 .51 4.15 1.38l1.88 1.88Z",
-  trending_down: "m16 18 2.29-2.29-4.88-4.88-4 4L2 7.41 3.41 6l6 6 4-4 6.3 6.29L22 12v6h-6Z",
-  arrow_forward: "m12 4-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8-8-8Z",
-  sync: "M12 10.4V9.8l-.8.8.8.8v-.6c.662 0 1.2.538 1.2 1.2 0 .202-.05.394-.14.56l.292.292A1.586 1.586 0 0 0 13.6 12c0-.884-.716-1.6-1.6-1.6Zm0 2.8c-.662 0-1.2-.538-1.2-1.2 0-.202.05-.394.14-.56l-.292-.292A1.586 1.586 0 0 0 10.4 12c0 .884.716 1.6 1.6 1.6v.6l.8-.8-.8-.8v.6Z",
-  queue: "M21 16V4c0-1.1-.9-2-2-2H7c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2Zm-2 0H7V4h12v12ZM3 6H1v14c0 1.1.9 2 2 2h14v-2H3V6Zm4 2h10v2H7V8Zm0 4h10v2H7v-2Zm0-8h10v2H7V4Z",
-  cancel: "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2Zm5 13.59L15.59 17 12 13.41 8.41 17 7 15.59 10.59 12 7 8.41 8.41 7 12 10.59 15.59 7 17 8.41 13.41 12 17 15.59Z",
-  data_object: "M4 4h3v2H6v12h1v2H4V4Zm10 0h6v2h-6V4Zm-4 3h4v2h-4V7Zm0 4h4v2h-4v-2Zm0 4h4v2h-4v-2Zm-6 5h6v2H4v-2Zm10-2h6v2h-6v-2Z",
-  content_copy: "M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1Zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2Zm0 16H8V7h11v14Z",
-  download: "M5 20h14v-2H5v2ZM19 9h-4V3H9v6H5l7 7 7-7Z",
-  description: "M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6Zm1 7V3.5L18.5 9H15ZM8 13h8v2H8v-2Zm0 4h8v2H8v-2Zm0-8h3v2H8V9Z",
-  zoom_in: "M9 11h2v2h2v-2h2V9h-2V7h-2v2H9v2Zm3-9C6.48 2 2 6.48 2 12s4.48 10 10 10c1.98 0 3.82-.57 5.38-1.55L21.49 25.56 22.9 24.15l-4.11-4.11A9.96 9.96 0 0 0 22 12c0-5.52-4.48-10-10-10Zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16Z",
-  zoom_out: "M9 11h6V9H9v2Zm3-9C6.48 2 2 6.48 2 12s4.48 10 10 10c1.98 0 3.82-.57 5.38-1.55L21.49 25.56 22.9 24.15l-4.11-4.11A9.96 9.96 0 0 0 22 12c0-5.52-4.48-10-10-10Zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16Z",
-  light_mode: "M12 18a6 6 0 1 0 0-12 6 6 0 0 0 0 12ZM12 2V1m0 22v-1m10-10h1M1 12h1m17.07-7.07.71-.71M4.22 19.78l.71-.71m0-14.14-.71-.71m15.56 15.56-.71-.71",
-  dark_mode: "M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36A7.97 7.97 0 0 1 12 19a7 7 0 0 1 0-14c.47 0 .93.04 1.36.1A9.1 9.1 0 0 0 12 3Z",
-};
-
-function Icon({ children }: { children: string }) {
-  return (
-    <svg className="material-symbols-outlined" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" focusable="false">
-      <path d={ICON_PATHS[children] ?? ICON_PATHS.description} />
-    </svg>
-  );
-}
-function Header({ theme, onToggleTheme }: { theme: "dark" | "light"; onToggleTheme: () => void }) {
-  return (
-    <header className="topbar">
-      <div className="topbar-inner">
-        <div className="brand">
-          <h1>SriPage</h1>
-          <p>v1.0.0-beta</p>
-        </div>
-        <div className="top-actions">
-          <button
-            className="theme-toggle"
-            type="button"
-            aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
-            aria-pressed={theme === "light"}
-            onClick={onToggleTheme}
-          >
-            <span className="theme-toggle-track">
-              <span className="theme-toggle-thumb"><Icon>{theme === "dark" ? "dark_mode" : "light_mode"}</Icon></span>
-            </span>
-          </button>
-          <button aria-label="Notifications">
-            <Icon>notifications</Icon>
-          </button>
-          <button aria-label="Account">
-            <Icon>account_circle</Icon>
-          </button>
-        </div>
-      </div>
-    </header>
-  );
-}
 function Footer() {
   return (
     <footer>
@@ -113,7 +36,6 @@ function UploadScreen({
   method,
   setMethod,
   onUpload,
-  onSelect,
   busy,
   message,
 }: {
@@ -125,7 +47,6 @@ function UploadScreen({
   onUpload: () => void;
   busy: boolean;
   message: string;
-  onSelect: (job: Job) => void;
 }) {
   const choose = (e: ChangeEvent<HTMLInputElement>) =>
     setFile(e.target.files?.[0] ?? null);
@@ -234,10 +155,10 @@ function UploadScreen({
           ) : (
             <div className="history-list">
               {jobs.map((job) => (
-                <button className="history-item" key={job.id} onClick={() => onSelect(job)}>
+                <Link className="history-item" key={job.id} href={`/tasks/${encodeURIComponent(job.id)}`}>
                   <span><Icon>description</Icon><span>{job.filename}</span></span>
                   <small>{job.status}</small>
-                </button>
+                </Link>
               ))}
             </div>
           )}
@@ -248,152 +169,40 @@ function UploadScreen({
   );
 }
 
-function ResultScreen({ job }: { job: Job }) {
-  const pretty = job.result == null ? null : JSON.stringify(job.result, null, 2);
-  const copy = () => {
-    if (pretty != null) void navigator.clipboard?.writeText(pretty);
-  };
-  const exportJson = () => {
-    if (pretty == null) return;
-    const blob = new Blob([pretty], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${job.filename}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-  return (
-    <div className="result-screen">
-      <section className="result-card">
-        <div className="card-heading">
-          <div>
-            <Icon>data_object</Icon>
-            <h2>Extracted Payload</h2>
-          </div>
-          <div className="card-actions">
-            <button disabled={pretty == null} onClick={copy}>
-              <Icon>content_copy</Icon> Copy JSON
-            </button>
-            <button className="export-button" disabled={pretty == null} onClick={exportJson}>
-              <Icon>download</Icon> Export
-            </button>
-          </div>
-        </div>
-        <pre>{pretty ?? "Result unavailable."}</pre>
-      </section>
-      <section className="result-card source-card">
-        <div className="card-heading">
-          <div>
-            <Icon>description</Icon>
-            <h2>Sample Document</h2>
-            <span>Page 1 of 1</span>
-          </div>
-          <div className="card-actions icon-actions">
-            <button aria-label="Zoom in">
-              <Icon>zoom_in</Icon>
-            </button>
-            <button aria-label="Zoom out">
-              <Icon>zoom_out</Icon>
-            </button>
-          </div>
-        </div>
-        <div className="document-area">
-          <div className="document">
-            <div className="doc-brand">
-              ACME GLOBAL
-              <br />
-              <small>LOGISTICS</small>
-            </div>
-            <div className="doc-title">INVOICE</div>
-            <div className="doc-rule" />
-            <div className="doc-lines">
-              <i />
-              <i />
-              <i />
-              <i />
-              <i />
-              <i />
-              <i />
-            </div>
-            <div className="doc-table">
-              <i />
-              <i />
-              <i />
-              <i />
-              <i />
-              <i />
-            </div>
-            <div className="doc-total">TOTAL&nbsp;&nbsp; $4,750.00</div>
-            <div className="bounding-box vendor-box" />
-            <div className="bounding-box date-box" />
-            <div className="bounding-box total-box" />
-          </div>
-        </div>
-      </section>
-    </div>
-  );
-}
-
 export default function Home() {
-  const [jobs, setJobs] = useState<Job[]>([]),
-    [file, setFile] = useState<File | null>(null),
-    [method, setMethod] = useState("non-vlm"),
-    [selected, setSelected] = useState<Job | null>(null),
-    [message, setMessage] = useState(""),
-    [busy, setBusy] = useState(false),
-    [cancelling, setCancelling] = useState(false);
-  const [stale, setStale] = useState(false);
-  const [cancelError, setCancelError] = useState("");
-  const requestVersion = useRef(0);
-  const theme = useSyncExternalStore(
-    themeStore.subscribe,
-    themeStore.getSnapshot,
-    themeStore.getServerSnapshot,
-  );
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-  }, [theme]);
-  const toggleTheme = () => {
-    const nextTheme = theme === "dark" ? "light" : "dark";
-    window.localStorage.setItem("sripage-theme", nextTheme);
-    window.dispatchEvent(new Event(THEME_EVENT));
-  };
-  const loadJobs = useCallback(async () => {
-    const version = ++requestVersion.current;
+  const router = useRouter();
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [file, setFile] = useState<File | null>(null);
+  const [method, setMethod] = useState("non-vlm");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const loadJobs = useCallback(async (signal: AbortSignal) => {
     try {
       const response = await fetch(`${API}/jobs`, {
         cache: "no-store",
         credentials: "include",
+        signal,
       });
-      if (!response.ok) throw new Error("Unable to refresh jobs");
-      const latest: Job[] = await response.json();
-      if (version !== requestVersion.current) return;
-      setJobs(latest);
-      setStale(false);
+      if (response.ok) setJobs(await response.json());
     } catch {
-      if (version === requestVersion.current) setStale(true);
+      // Keep the last history snapshot if refreshing fails.
     }
   }, []);
   const hasActiveJobs = jobs.some(isActiveJob);
   useEffect(() => {
-    let stopped = false;
+    const controller = new AbortController();
     let timeout: ReturnType<typeof setTimeout>;
     async function poll() {
-      await loadJobs();
-      if (!stopped && hasActiveJobs) timeout = setTimeout(poll, 2000);
+      await loadJobs(controller.signal);
+      if (!controller.signal.aborted && hasActiveJobs) timeout = setTimeout(poll, 2000);
     }
     timeout = setTimeout(poll, hasActiveJobs ? 2000 : 0);
     return () => {
-      stopped = true;
+      controller.abort();
       clearTimeout(timeout);
     };
   }, [hasActiveJobs, loadJobs]);
-  const active = useMemo(
-    () =>
-      selected ? (jobs.find((j) => j.id === selected.id) ?? selected) : null,
-    [jobs, selected],
-  );
   async function upload() {
     if (!file) return;
     setBusy(true);
@@ -428,10 +237,7 @@ export default function Home() {
         }),
       }).then((r) => r.json());
       if (!job.id) throw new Error(job.message ?? "Unable to start parsing");
-      requestVersion.current++;
-      setCancelError("");
-      setJobs((c) => [job, ...c.filter((item) => item.id !== job.id)]);
-      setSelected(job);
+      router.push(`/tasks/${encodeURIComponent(job.id)}`);
       setFile(null);
     } catch (e) {
       setMessage(e instanceof Error ? e.message : "Upload failed");
@@ -439,67 +245,16 @@ export default function Home() {
       setBusy(false);
     }
   }
-  async function cancelJob() {
-    if (!active || active.status !== "queued" || cancelling) return;
-    setCancelling(true);
-    setCancelError("");
-    try {
-      const response = await fetch(`${API}/jobs/${active.id}`, {
-        method: "DELETE",
-        credentials: "include",
-      });
-      if (!response.ok) {
-        const body = await response.json().catch(() => null);
-        throw new Error(body?.message ?? "Unable to cancel parsing");
-      }
-      const cancelled = await response.json();
-      requestVersion.current++;
-      setJobs((current) =>
-        current.map((job) => (job.id === cancelled.id ? cancelled : job)),
-      );
-    } catch (e) {
-      setCancelError(e instanceof Error ? e.message : "Unable to cancel parsing");
-      await loadJobs();
-    } finally {
-      setCancelling(false);
-    }
-  }
-  const screen = active ? (
-      <main>
-        <PipelineInspector
-          key={active.id}
-          job={active}
-          stale={stale}
-          cancelling={cancelling}
-          cancelError={cancelError}
-          onCancel={() => void cancelJob()}
-          onBack={() => setSelected(null)}
-        />
-        {active.status === "completed" && <ResultScreen job={active} />}
-      </main>
-    ) : (
-      <UploadScreen
-        jobs={jobs}
-        file={file}
-        setFile={setFile}
-        method={method}
-        setMethod={setMethod}
-        onUpload={() => void upload()}
-        onSelect={(job) => {
-          setCancelError("");
-          setSelected(job);
-        }}
-        busy={busy}
-        message={message}
-      />
-    );
   return (
-    <>
-      <Header
-        theme={theme}
-        onToggleTheme={toggleTheme}
-      />
-      {screen}
-    </>
+    <UploadScreen
+      jobs={jobs}
+      file={file}
+      setFile={setFile}
+      method={method}
+      setMethod={setMethod}
+      onUpload={() => void upload()}
+      busy={busy}
+      message={message}
+    />
   );
 }

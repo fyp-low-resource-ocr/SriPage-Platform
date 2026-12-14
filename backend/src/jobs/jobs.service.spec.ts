@@ -82,12 +82,33 @@ describe('JobsService anonymous ownership', () => {
 
   it('does not return a job owned by another browser', async () => {
     repo.findOneBy.mockResolvedValue(undefined);
-    await expect(service.get('job-1', otherOwner)).rejects.toBeInstanceOf(
+    await expect(service.getDetails('job-1', otherOwner)).rejects.toBeInstanceOf(
       NotFoundException,
     );
     expect(repo.findOneBy).toHaveBeenCalledWith({
       id: 'job-1',
       ownerTokenHash: otherOwner,
+    });
+    expect(repo.find).not.toHaveBeenCalled();
+  });
+
+  it('refreshes the queue position when reading a queued task directly', async () => {
+    const job = { id: 'job-1', status: 'queued', queuePosition: 2 };
+    repo.findOneBy
+      .mockResolvedValueOnce(job)
+      .mockResolvedValueOnce({ ...job, queuePosition: 1 });
+    repo.find.mockResolvedValueOnce([job]);
+
+    const detail = await service.getDetails(job.id, owner);
+
+    expect(detail.queuePosition).toBe(1);
+    expect(repo.update).toHaveBeenCalledWith(
+      { id: job.id, status: 'queued' },
+      { queuePosition: 1 },
+    );
+    expect(repo.findOneBy).toHaveBeenLastCalledWith({
+      id: job.id,
+      ownerTokenHash: owner,
     });
   });
 });

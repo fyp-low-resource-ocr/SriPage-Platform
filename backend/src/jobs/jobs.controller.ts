@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Param,
+  ParseUUIDPipe,
   Post,
   Req,
   Res,
@@ -72,11 +73,11 @@ export class JobsController {
   @ApiResponse({ status: 200, type: Job })
   @ApiResponse({ status: 404, description: 'Job not found.' })
   get(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    return this.jobs.get(id, this.sessions.getOwnerHash(req, res));
+    return this.jobs.getDetails(id, this.sessions.getOwnerHash(req, res));
   }
 
   @Delete('jobs/:id')

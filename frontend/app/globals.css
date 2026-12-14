@@ -802,6 +802,7 @@ footer a {
 }
 
 .pipeline-back {
+  display: inline-block;
   padding: 4px 0;
   margin-bottom: 16px;
   background: transparent;
