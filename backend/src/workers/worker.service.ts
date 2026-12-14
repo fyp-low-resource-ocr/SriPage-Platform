@@ -4,7 +4,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Job as QueueJob, Worker } from 'bullmq';
 import { Repository } from 'typeorm';
 import { JobsService } from '../jobs/jobs.service';
-import { Job } from '../jobs/job.entity';
+import { Job, type JobPipeline } from '../jobs/job.entity';
 import { PARSE_QUEUE } from '../queue/queue.module';
 import { ParserService } from '../parsers/parser.service';
 import { StorageService } from '../storage/storage.service';
@@ -32,15 +32,17 @@ export class WorkerService implements OnModuleInit, OnModuleDestroy {
   }
   private async process(queueJob: QueueJob<{ jobId: string }>) {
     const job = await this.jobs.get(queueJob.data.jobId);
+    const started = { parseStartedAt: new Date().toISOString() };
     const claimed = await this.repo.update(
       { id: job.id, status: 'queued' },
       {
         status: 'processing',
         queuePosition: null,
+        pipeline: started,
       },
     );
     if (!claimed.affected) return;
-    await this.jobs.refreshPositions();
+    let pipeline: JobPipeline = started;
     try {
       const output = await this.parsers.parse(job.method, job.runtime, {
         jobId: job.id,
@@ -48,6 +50,13 @@ export class WorkerService implements OnModuleInit, OnModuleDestroy {
         inputObjectKey: job.inputObjectKey,
         mimeType: job.mimeType,
       });
+      const saving: JobPipeline = {
+        ...pipeline,
+        saveStartedAt: new Date().toISOString(),
+        parsedOutput: output,
+      };
+      await this.jobs.update(job.id, { pipeline: saving });
+      pipeline = saving;
       const resultObjectKey = `results/${job.id}.json`;
       await this.storage.putJson(resultObjectKey, output);
       await this.jobs.update(job.id, {
@@ -55,12 +64,24 @@ export class WorkerService implements OnModuleInit, OnModuleDestroy {
         result: output,
         resultObjectKey,
         queuePosition: null,
+        pipeline: {
+          parseStartedAt: pipeline.parseStartedAt,
+          saveStartedAt: pipeline.saveStartedAt,
+          finishedAt: new Date().toISOString(),
+        },
       });
     } catch (error) {
       await this.jobs.update(job.id, {
         status: 'failed',
-        error: error instanceof Error ? error.message : 'Parsing failed',
+        error: pipeline.saveStartedAt
+          ? 'The parsed JSON could not be saved.'
+          : 'The document could not be parsed.',
         queuePosition: null,
+        pipeline: {
+          ...pipeline,
+          failedStage: pipeline.saveStartedAt ? 'save' : 'parse',
+          finishedAt: new Date().toISOString(),
+        },
       });
       throw error;
     } finally {

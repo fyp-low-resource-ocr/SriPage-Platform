@@ -92,7 +92,11 @@ export class JobsService {
     // exclusive when both happen at nearly the same time.
     const result = await this.repo.update(
       { id, ownerTokenHash: ownerHash, status: 'queued' },
-      { status: 'cancelled', queuePosition: null },
+      {
+        status: 'cancelled',
+        queuePosition: null,
+        pipeline: { finishedAt: new Date().toISOString() },
+      },
     );
     if (!result.affected) {
       throw new ConflictException('The job is no longer queued');
@@ -113,7 +117,6 @@ export class JobsService {
   }
   async update(id: string, values: Partial<Job>) {
     await this.repo.update(id, values as QueryDeepPartialEntity<Job>);
-    return this.get(id);
   }
   async refreshPositions() {
     const queued = await this.repo.find({
@@ -122,9 +125,11 @@ export class JobsService {
     });
     await Promise.all(
       queued.map((job, index) =>
-        this.repo.update(job.id, { queuePosition: index + 1 }),
+        this.repo.update(
+          { id: job.id, status: 'queued' },
+          { queuePosition: index + 1 },
+        ),
       ),
     );
-    await this.repo.update({ status: 'processing' }, { queuePosition: null });
   }
 }

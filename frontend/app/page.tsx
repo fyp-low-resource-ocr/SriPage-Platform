@@ -6,20 +6,13 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useSyncExternalStore,
   useState,
 } from "react";
 
-type Job = {
-  id: string;
-  filename: string;
-  method: string;
-  status: string;
-  queuePosition: number | null;
-  result: unknown;
-  error: string | null;
-  createdAt: string;
-};
+import { isActiveJob, PipelineInspector, type Job } from "./pipeline-inspector";
+
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000";
 const ACCEPT =
   ".pdf,.csv,.xlsx,.json,application/pdf,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/json";
@@ -240,7 +233,7 @@ function UploadScreen({
             <p className="history-empty">Your parsed files will appear here.</p>
           ) : (
             <div className="history-list">
-              {jobs.slice(0, 5).map((job) => (
+              {jobs.map((job) => (
                 <button className="history-item" key={job.id} onClick={() => onSelect(job)}>
                   <span><Icon>description</Icon><span>{job.filename}</span></span>
                   <small>{job.status}</small>
@@ -255,110 +248,13 @@ function UploadScreen({
   );
 }
 
-function LoadingScreen({
-  job,
-  onCancel,
-  cancelling,
-}: {
-  job: Job;
-  onCancel: () => void;
-  cancelling: boolean;
-}) {
-  return (
-    <main className="loading-screen">
-      <div className="progress-block">
-        <div className="progress-ring">
-          <svg viewBox="0 0 120 120">
-            <circle className="ring-track" cx="60" cy="60" r="54" />
-            <circle className="ring-progress" cx="60" cy="60" r="54" />
-          </svg>
-          <Icon>sync</Icon>
-        </div>
-        <div className="queue-pill">
-          <span>
-            <Icon>queue</Icon> Queue:{" "}
-            <b>
-              {job.status === "queued"
-                ? job.queuePosition === null
-                  ? "waiting"
-                  : job.queuePosition
-                : "processing"}
-            </b>
-          </span>
-          <span>
-            <Icon>timer</Icon> Est: <b>30s</b>
-          </span>
-        </div>
-      </div>
-      {job.status === "queued" && (
-        <button
-          className="cancel-button"
-          type="button"
-          disabled={cancelling}
-          onClick={onCancel}
-        >
-          <Icon>cancel</Icon> Cancel Parsing
-        </button>
-      )}
-    </main>
-  );
-}
-
-function CancelledScreen({ onBack }: { onBack: () => void }) {
-  return (
-    <main className="loading-screen cancelled-screen">
-      <div className="cancelled-state">
-        <div className="cancelled-icon">
-          <Icon>cancel</Icon>
-        </div>
-        <h2>Parsing cancelled</h2>
-        <p>This queued task was cancelled before processing started.</p>
-      </div>
-      <button className="cancel-button" type="button" onClick={onBack}>
-        Back to files
-      </button>
-    </main>
-  );
-}
-
-const demoResult = {
-  document_id: "INV-2023-0891",
-  extraction_confidence: 0.98,
-  entities: {
-    vendor: {
-      name: "Acme Global Logistics",
-      address: "123 Freight Way, Suite 400, Chicago, IL 60601",
-      tax_id: "US-99-887766",
-    },
-    invoice_details: {
-      invoice_number: "AGL-55409",
-      date: "2023-10-15",
-      due_date: "2023-11-14",
-      currency: "USD",
-    },
-    line_items: [
-      {
-        description: "Ocean Freight - Shanghai to LAX",
-        quantity: 1,
-        unit_price: 4500,
-        total: 4500,
-      },
-      {
-        description: "Customs Clearance Fee",
-        quantity: 1,
-        unit_price: 250,
-        total: 250,
-      },
-    ],
-    totals: { subtotal: 4750, tax: 0, grand_total: 4750 },
-  },
-};
 function ResultScreen({ job }: { job: Job }) {
-  const payload =
-    job.result && typeof job.result === "object" ? job.result : demoResult;
-  const pretty = JSON.stringify(payload, null, 2);
-  const copy = () => void navigator.clipboard?.writeText(pretty);
+  const pretty = job.result == null ? null : JSON.stringify(job.result, null, 2);
+  const copy = () => {
+    if (pretty != null) void navigator.clipboard?.writeText(pretty);
+  };
   const exportJson = () => {
+    if (pretty == null) return;
     const blob = new Blob([pretty], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -368,29 +264,29 @@ function ResultScreen({ job }: { job: Job }) {
     URL.revokeObjectURL(url);
   };
   return (
-    <main className="result-screen">
-      <section className="result-card mt-24">
+    <div className="result-screen">
+      <section className="result-card">
         <div className="card-heading">
           <div>
             <Icon>data_object</Icon>
             <h2>Extracted Payload</h2>
           </div>
           <div className="card-actions">
-            <button onClick={copy}>
+            <button disabled={pretty == null} onClick={copy}>
               <Icon>content_copy</Icon> Copy JSON
             </button>
-            <button className="export-button" onClick={exportJson}>
+            <button className="export-button" disabled={pretty == null} onClick={exportJson}>
               <Icon>download</Icon> Export
             </button>
           </div>
         </div>
-        <pre>{pretty}</pre>
+        <pre>{pretty ?? "Result unavailable."}</pre>
       </section>
-      <section className="result-card source-card mt-24">
+      <section className="result-card source-card">
         <div className="card-heading">
           <div>
             <Icon>description</Icon>
-            <h2>Source Document</h2>
+            <h2>Sample Document</h2>
             <span>Page 1 of 1</span>
           </div>
           <div className="card-actions icon-actions">
@@ -435,7 +331,7 @@ function ResultScreen({ job }: { job: Job }) {
           </div>
         </div>
       </section>
-    </main>
+    </div>
   );
 }
 
@@ -447,6 +343,9 @@ export default function Home() {
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false),
     [cancelling, setCancelling] = useState(false);
+  const [stale, setStale] = useState(false);
+  const [cancelError, setCancelError] = useState("");
+  const requestVersion = useRef(0);
   const theme = useSyncExternalStore(
     themeStore.subscribe,
     themeStore.getSnapshot,
@@ -461,23 +360,35 @@ export default function Home() {
     window.dispatchEvent(new Event(THEME_EVENT));
   };
   const loadJobs = useCallback(async () => {
+    const version = ++requestVersion.current;
     try {
-      const r = await fetch(`${API}/jobs`, { cache: "no-store", credentials: "include" });
-      if (r.ok) setJobs(await r.json());
+      const response = await fetch(`${API}/jobs`, {
+        cache: "no-store",
+        credentials: "include",
+      });
+      if (!response.ok) throw new Error("Unable to refresh jobs");
+      const latest: Job[] = await response.json();
+      if (version !== requestVersion.current) return;
+      setJobs(latest);
+      setStale(false);
     } catch {
-      /* API can be offline while UI is previewed. */
+      if (version === requestVersion.current) setStale(true);
     }
   }, []);
+  const hasActiveJobs = jobs.some(isActiveJob);
   useEffect(() => {
-    const t = setTimeout(() => void loadJobs(), 0);
-    return () => clearTimeout(t);
-  }, [loadJobs]);
-  useEffect(() => {
-    if (!jobs.some((j) => j.status === "queued" || j.status === "processing"))
-      return;
-    const t = setInterval(() => void loadJobs(), 2000);
-    return () => clearInterval(t);
-  }, [jobs, loadJobs]);
+    let stopped = false;
+    let timeout: ReturnType<typeof setTimeout>;
+    async function poll() {
+      await loadJobs();
+      if (!stopped && hasActiveJobs) timeout = setTimeout(poll, 2000);
+    }
+    timeout = setTimeout(poll, hasActiveJobs ? 2000 : 0);
+    return () => {
+      stopped = true;
+      clearTimeout(timeout);
+    };
+  }, [hasActiveJobs, loadJobs]);
   const active = useMemo(
     () =>
       selected ? (jobs.find((j) => j.id === selected.id) ?? selected) : null,
@@ -516,7 +427,10 @@ export default function Home() {
           method,
         }),
       }).then((r) => r.json());
-      setJobs((c) => [job, ...c]);
+      if (!job.id) throw new Error(job.message ?? "Unable to start parsing");
+      requestVersion.current++;
+      setCancelError("");
+      setJobs((c) => [job, ...c.filter((item) => item.id !== job.id)]);
       setSelected(job);
       setFile(null);
     } catch (e) {
@@ -528,7 +442,7 @@ export default function Home() {
   async function cancelJob() {
     if (!active || active.status !== "queued" || cancelling) return;
     setCancelling(true);
-    setMessage("");
+    setCancelError("");
     try {
       const response = await fetch(`${API}/jobs/${active.id}`, {
         method: "DELETE",
@@ -539,28 +453,30 @@ export default function Home() {
         throw new Error(body?.message ?? "Unable to cancel parsing");
       }
       const cancelled = await response.json();
+      requestVersion.current++;
       setJobs((current) =>
         current.map((job) => (job.id === cancelled.id ? cancelled : job)),
       );
-      setSelected(null);
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : "Unable to cancel parsing");
+      setCancelError(e instanceof Error ? e.message : "Unable to cancel parsing");
       await loadJobs();
     } finally {
       setCancelling(false);
     }
   }
-  const screen =
-    active?.status === "completed" ? (
-      <ResultScreen job={active} />
-    ) : active?.status === "cancelled" ? (
-      <CancelledScreen onBack={() => setSelected(null)} />
-    ) : active ? (
-      <LoadingScreen
-        job={active}
-        cancelling={cancelling}
-        onCancel={() => void cancelJob()}
-      />
+  const screen = active ? (
+      <main>
+        <PipelineInspector
+          key={active.id}
+          job={active}
+          stale={stale}
+          cancelling={cancelling}
+          cancelError={cancelError}
+          onCancel={() => void cancelJob()}
+          onBack={() => setSelected(null)}
+        />
+        {active.status === "completed" && <ResultScreen job={active} />}
+      </main>
     ) : (
       <UploadScreen
         jobs={jobs}
@@ -569,7 +485,10 @@ export default function Home() {
         method={method}
         setMethod={setMethod}
         onUpload={() => void upload()}
-        onSelect={setSelected}
+        onSelect={(job) => {
+          setCancelError("");
+          setSelected(job);
+        }}
         busy={busy}
         message={message}
       />
