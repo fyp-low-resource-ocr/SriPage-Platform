@@ -176,7 +176,7 @@ export default function Home() {
   const router = useRouter();
   const [jobs, setJobs] = useState<Job[]>([]);
   const [file, setFile] = useState<File | null>(null);
-  const [method, setMethod] = useState("non-vlm");
+  const [method, setMethod] = useState("vlm");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
