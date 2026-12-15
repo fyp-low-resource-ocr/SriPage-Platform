@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import {
   BucketAlreadyOwnedByYou,
   CreateBucketCommand,
@@ -79,6 +80,16 @@ export class S3ObjectStorage implements ObjectStorage, OnModuleInit {
       new PutObjectCommand({ Bucket: this.bucket, Key: objectKey }),
       { expiresIn: SIGNED_URL_TTL_SECONDS },
     );
+  }
+
+  async openReadStream(objectKey: string, signal: AbortSignal) {
+    const { Body } = await this.client.send(
+      new GetObjectCommand({ Bucket: this.bucket, Key: objectKey }),
+      { abortSignal: signal },
+    );
+    if (!(Body instanceof Readable))
+      throw new Error('Object has no readable body');
+    return Body;
   }
 
   async putJson(objectKey: string, value: unknown) {

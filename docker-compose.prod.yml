@@ -37,6 +37,9 @@ services:
     command: node dist/worker-main
     environment:
       WORKER_ENABLED: "true"
+      VLM_LAYOUT_PARSER_MODEL: "${VLM_LAYOUT_PARSER_MODEL:-PP-DocLayoutV2}"
+      VLM_LAYOUT_PARSER_URL: "${VLM_LAYOUT_PARSER_URL:-}"
+      VLM_LAYOUT_PARSER_PRIVATE_KEY: "${VLM_LAYOUT_PARSER_PRIVATE_KEY:-}"
       DATABASE_URL: "postgres://${POSTGRES_USER:-sripage}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-sripage}"
       REDIS_URL: "redis://redis:6379"
       STORAGE_ENDPOINT: http://silo:9000

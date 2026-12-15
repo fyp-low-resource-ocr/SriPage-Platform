@@ -1,4 +1,10 @@
 import { Module } from '@nestjs/common';
 import { ParserService } from './parser.service';
-@Module({ providers: [ParserService], exports: [ParserService] })
+import { StorageModule } from '../storage/storage.module';
+import { VlmParser } from './vlm.parser';
+@Module({
+  imports: [StorageModule],
+  providers: [ParserService, VlmParser],
+  exports: [ParserService],
+})
 export class ParserModule {}

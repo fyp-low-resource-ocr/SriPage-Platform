@@ -99,6 +99,7 @@ export function PipelineInspector({
     parsedOutput,
   } = job.pipeline ?? {};
   const parserOutput = parsedOutput ?? job.result;
+  const isVlm = job.method === "vlm";
   const document = {
     filename: job.filename,
     mimeType: job.mimeType,
@@ -123,11 +124,13 @@ export function PipelineInspector({
       input: document,
       output: parseStartedAt ? parserInput : null,
       handoff:
-        "The worker passes the uploaded document reference and parser configuration to Parse.",
+        isVlm
+          ? "The worker passes the uploaded PDF to the layout parser."
+          : "The worker passes the uploaded document reference and parser configuration to Parse.",
     },
     {
       id: "parse",
-      label: "Parse",
+      label: isVlm ? "Layout parser" : "Parse",
       status:
         failedStage === "parse"
           ? "failed"
@@ -144,7 +147,9 @@ export function PipelineInspector({
       end: saveStartedAt ?? (failedStage === "parse" ? finishedAt : undefined),
       input: parseStartedAt || job.status === "completed" ? parserInput : null,
       output: parserOutput,
-      handoff: "The demo parser returns sample JSON to Save result.",
+      handoff: isVlm
+        ? "Detected regions are saved as layout JSON."
+        : "The demo parser returns sample JSON to Save result.",
     },
     {
       id: "save",
@@ -199,10 +204,10 @@ export function PipelineInspector({
         <dl className="pipeline-metadata">
           <div>
             <dt>Method</dt>
-            <dd>{job.method} · Demo parser</dd>
+            <dd>{job.method} · {isVlm ? "Layout parsing" : "Demo parser"}</dd>
           </div>
           <div>
-            <dt>Runtime</dt>
+            <dt>{isVlm ? "Worker runtime" : "Runtime"}</dt>
             <dd>{job.runtime?.toUpperCase() ?? "—"}</dd>
           </div>
           <div>
@@ -230,6 +235,9 @@ export function PipelineInspector({
       )}
       {job.status === "failed" && (
         <p className="pipeline-notice" role="alert">
+          {failedStage && (
+            <strong>{stages.find(({ id }) => id === failedStage)?.label} failed. </strong>
+          )}
           {job.error ?? "Processing failed."}
         </p>
       )}

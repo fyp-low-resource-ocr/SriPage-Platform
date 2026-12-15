@@ -17,11 +17,6 @@ class DummyParser implements PdfParser {
     };
   }
 }
-export class DummyVlmParser extends DummyParser {
-  constructor() {
-    super('vlm');
-  }
-}
 export class DummyNonVlmParser extends DummyParser {
   constructor() {
     super('non-vlm');

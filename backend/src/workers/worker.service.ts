@@ -12,6 +12,7 @@ import { JobsService } from '../jobs/jobs.service';
 import { Job, type JobPipeline } from '../jobs/job.entity';
 import { PARSE_QUEUE } from '../queue/queue.module';
 import { ParserService } from '../parsers/parser.service';
+import { ParserStepError } from '../parsers/parser-step.error';
 import { OBJECT_STORAGE, type ObjectStorage } from '../storage/object-storage';
 
 @Injectable()
@@ -80,7 +81,9 @@ export class WorkerService implements OnModuleInit, OnModuleDestroy {
         status: 'failed',
         error: pipeline.saveStartedAt
           ? 'The parsed JSON could not be saved.'
-          : 'The document could not be parsed.',
+          : error instanceof ParserStepError
+            ? error.message
+            : 'The document could not be parsed.',
         queuePosition: null,
         pipeline: {
           ...pipeline,

@@ -6,6 +6,10 @@ See [DEVELOPMENT.md](./DEVELOPMENT.md) for the complete developer runbook, API-o
 
 See the [standalone PaddleOCR layout parser](./services/layout-parsers/paddleocr/README.md) to run PP-DocLayoutV2 and capture its inference output. Each layout parser has its own directory under `services/layout-parsers/`. OCR services will follow the same structure under `services/ocr-models/`.
 
+For VLM jobs, set `VLM_LAYOUT_PARSER_MODEL=PP-DocLayoutV2`, `VLM_LAYOUT_PARSER_URL` to the service's full `/v1/layout` URL, and `VLM_LAYOUT_PARSER_PRIVATE_KEY` to its bearer key. Use `backend/.env` for a local worker or the root Compose environment for the containerized worker. Use a URL reachable from the worker. A native worker requires Poppler's `pdfinfo` and `pdftoppm` on its PATH. The backend image includes them.
+
+The worker sends page images in order and saves their annotations under `fields.layout` in the result JSON. Page numbers and region IDs refer to the original PDF. OCR is a later step, so PaddleOCR layout annotations have empty text.
+
 ## Development
 
 1. Start the dependencies with `docker compose -f docker-compose.dev.yml up -d`.

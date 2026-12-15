@@ -1,5 +1,6 @@
 import type { Job as QueueJob } from 'bullmq';
 import { WorkerService } from './worker.service';
+import { ParserStepError } from '../parsers/parser-step.error';
 
 jest.mock('@nestjs/config', () => ({ ConfigService: class ConfigService {} }));
 jest.mock('bullmq', () => ({}));
@@ -97,6 +98,20 @@ describe('WorkerService pipeline', () => {
         failedStage: 'parse',
       },
     });
+  });
+
+  it('publishes the safe failure message without exposing its cause', async () => {
+    const message = 'Layout service returned HTTP 401 on page 2';
+    parsers.parse.mockRejectedValue(
+      new ParserStepError(message, {
+        cause: new Error('private debug information'),
+      }),
+    );
+    await expect(processJob()).rejects.toThrow(message);
+    expect(jobs.update.mock.lastCall).toMatchObject([
+      job.id,
+      { status: 'failed', error: message, pipeline: { failedStage: 'parse' } },
+    ]);
   });
 
   it('retains the parsed JSON if storage fails', async () => {
