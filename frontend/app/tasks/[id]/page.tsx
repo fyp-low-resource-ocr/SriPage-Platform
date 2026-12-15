@@ -8,7 +8,7 @@ import {
   PipelineInspector,
   type Job,
 } from "../../pipeline-inspector";
-import { ResultScreen } from "./result-screen";
+import { SampleDocument } from "./result-screen";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000";
 
@@ -108,12 +108,17 @@ function TaskDetails({ id }: { id: string }) {
     <main>
       <PipelineInspector
         job={job}
+        pagePreviewBase={`${endpoint}/pages`}
         stale={stale}
         cancelling={cancelling}
         cancelError={cancelError}
         onCancel={() => void cancelJob()}
       />
-      {job.status === "completed" && <ResultScreen job={job} />}
+      {job.status === "completed" && job.method !== "vlm" && (
+        <div className="result-screen">
+          <SampleDocument />
+        </div>
+      )}
     </main>
   );
 }

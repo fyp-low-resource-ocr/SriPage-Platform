@@ -60,8 +60,9 @@ describe('VLM layout parser', () => {
   let request: jest.SpiedFunction<typeof fetch>;
 
   beforeEach(() => {
+    jest.clearAllMocks();
     request = jest.spyOn(globalThis, 'fetch');
-    (execFile as jest.Mock).mockImplementation(
+    (execFile as unknown as jest.Mock).mockImplementation(
       (
         command: string,
         args: string[],
@@ -81,6 +82,18 @@ describe('VLM layout parser', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  it('sends JPEG uploads directly as one page without using Poppler', async () => {
+    request.mockResolvedValue(Response.json(page));
+    const output = await parser.parse({ ...input, mimeType: 'image/jpeg' });
+    expect(execFile).not.toHaveBeenCalled();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0][1]).toMatchObject({
+      headers: { 'Content-Type': 'image/jpeg' },
+      body: Buffer.from('pdf'),
+    });
+    expect(output.pages).toBe(1);
   });
 
   it('sends each page with bearer auth and aggregates rebased page annotations', async () => {

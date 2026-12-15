@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -10,6 +10,7 @@ import { ConfigService } from '@nestjs/config';
 import { OBJECT_STORAGE, type ObjectStorage } from '../storage/object-storage';
 import { layoutResponse, type DocumentLayout } from './layout-response';
 import { ParserStepError } from './parser-step.error';
+import { renderPdfPage } from './render-pdf-page';
 import type {
   ParserInput,
   ParserOutput,
@@ -47,57 +48,59 @@ export class VlmParser implements PdfParser {
     url.searchParams.set('document_id', input.jobId);
     url.searchParams.set('name', input.filename);
     url.searchParams.set('source', input.filename);
+    const mimeType = input.mimeType.toLowerCase();
+    const isPdf = mimeType === 'application/pdf';
+    if (!isPdf && mimeType !== 'image/jpeg' && mimeType !== 'image/png') {
+      throw new ParserStepError(
+        'Layout parsing accepts PDF, JPEG, and PNG files.',
+      );
+    }
 
     const signal = AbortSignal.timeout(15 * 60 * 1000);
     let failedOperation = 'The worker could not prepare temporary storage.';
     let directory: string | undefined;
     try {
       directory = await mkdtemp(join(tmpdir(), 'sripage-layout-'));
-      const pdf = join(directory, 'input.pdf');
+      const source = join(directory, isPdf ? 'input.pdf' : 'input-image');
       const image = join(directory, 'page');
-      failedOperation = 'The uploaded PDF could not be read from storage.';
+      failedOperation = 'The uploaded file could not be read from storage.';
       await pipeline(
         await this.storage.openReadStream(input.inputObjectKey, signal),
-        createWriteStream(pdf),
+        createWriteStream(source),
         { signal },
       );
-      failedOperation =
-        'The PDF could not be opened. Check that it is a readable, unencrypted PDF.';
-      const { stdout } = await exec('pdfinfo', [pdf], {
-        signal,
-        env: { ...process.env, LC_ALL: 'C' },
-      });
-      const pages = Number(/^Pages:\s+(\d+)$/m.exec(stdout)?.[1]);
-      if (!Number.isSafeInteger(pages) || pages < 1) {
-        throw new Error('Could not determine PDF page count');
+      let pages = 1;
+      if (isPdf) {
+        failedOperation =
+          'The PDF could not be opened. Check that it is a readable, unencrypted PDF.';
+        const { stdout } = await exec('pdfinfo', [source], {
+          signal,
+          env: { ...process.env, LC_ALL: 'C' },
+        });
+        pages = Number(/^Pages:\s+(\d+)$/m.exec(stdout)?.[1]);
+        if (!Number.isSafeInteger(pages) || pages < 1) {
+          throw new Error('Could not determine PDF page count');
+        }
+      } else if ((await stat(source)).size > 20 * 1024 * 1024) {
+        throw new ParserStepError(
+          'The layout service accepts images up to 20 MiB.',
+        );
       }
       let layout: DocumentLayout | undefined;
       for (let page = 1; page <= pages; page++) {
-        failedOperation = `The worker could not render PDF page ${page}.`;
-        const number = String(page);
-        await exec(
-          'pdftoppm',
-          [
-            '-f',
-            number,
-            '-l',
-            number,
-            '-scale-to',
-            '2400',
-            '-singlefile',
-            '-png',
-            pdf,
-            image,
-          ],
-          { signal },
-        );
-        const body = await readFile(`${image}.png`, { signal });
+        if (isPdf) {
+          failedOperation = `The worker could not render PDF page ${page}.`;
+          await renderPdfPage(source, image, page, signal);
+        }
+        const body = await readFile(isPdf ? `${image}.png` : source, {
+          signal,
+        });
         failedOperation = `The layout service could not be reached for page ${page}.`;
         const response = await fetch(url, {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${key}`,
-            'Content-Type': 'image/png',
+            'Content-Type': isPdf ? 'image/png' : mimeType,
           },
           body,
           redirect: 'error',

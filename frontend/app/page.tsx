@@ -16,6 +16,7 @@ import { isActiveJob, type Job } from "./pipeline-inspector";
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000";
 const ACCEPT =
   ".pdf,.csv,.xlsx,.json,application/pdf,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/json";
+const VLM_ACCEPT = ".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg";
 function Footer() {
   return (
     <footer>
@@ -65,7 +66,7 @@ function UploadScreen({
           onDragOver={(e) => e.preventDefault()}
           onDrop={drop}
         >
-          <input type="file" accept={ACCEPT} onChange={choose} />
+          <input type="file" accept={method === "vlm" ? VLM_ACCEPT : ACCEPT} onChange={choose} />
           <div className="upload-circle">
             <Icon>cloud_upload</Icon>
           </div>
@@ -73,7 +74,9 @@ function UploadScreen({
           <p>
             {file
               ? `${(file.size / 1024 / 1024).toFixed(2)} MB ready`
-              : "Supported formats: PDF, JPEG. Maximum file size: 50MB."}
+              : method === "vlm"
+                ? "PDF, JPEG, and PNG. Images up to 20 MiB."
+                : "Supported formats: PDF, CSV, XLSX, and JSON."}
           </p>
           <span className="browse-button">Browse Files</span>
         </label>

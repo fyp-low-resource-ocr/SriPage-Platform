@@ -545,24 +545,6 @@ footer a {
 .card-actions .material-symbols-outlined {
   font-size: 16px;
 }
-.card-actions .export-button {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--action-text);
-}
-.result-card pre {
-  flex: 1;
-  margin: 16px;
-  padding: 20px;
-  overflow: auto;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  color: var(--green);
-  font:
-    500 12px/1.65 "JetBrains Mono",
-    monospace;
-}
 .document-area {
   flex: 1;
   overflow: auto;
@@ -1083,5 +1065,169 @@ footer a {
 
   .pipeline-payloads {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.vlm-layout {
+  margin-bottom: 18px;
+  border: 1px solid var(--soft-line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.vlm-layout-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  background: var(--panel-heading);
+}
+
+.vlm-layout h4,
+.vlm-layout h5 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.vlm-layout p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.vlm-layout-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vlm-layout-nav button,
+.vlm-layout-regions button {
+  padding: 5px 8px;
+  border: 1px solid var(--soft-line);
+  border-radius: 5px;
+  font-size: 13px;
+}
+
+.vlm-layout-nav button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.vlm-layout-body {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+}
+
+.vlm-layout-canvas {
+  display: grid;
+  place-items: start center;
+  padding: 20px;
+  background: var(--document-area);
+}
+
+.vlm-layout-page {
+  position: relative;
+  width: 100%;
+  background: #fff;
+  outline: 1px solid #a8b4c4;
+}
+
+.vlm-layout-page img:not([hidden]) {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.vlm-layout-page .vlm-preview-status {
+  margin: 0;
+  padding: 12px;
+  background: var(--panel);
+}
+
+.vlm-layout-page .vlm-region {
+  position: absolute;
+  display: block;
+  padding: 0;
+  border: 1px solid #2563eb;
+  border-radius: 0;
+  background: rgb(37 99 235 / 12%);
+  text-align: left;
+}
+
+.vlm-region span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 0 3px;
+  background: #1d4ed8;
+  color: #fff;
+  font: 10px/14px "JetBrains Mono", monospace;
+  pointer-events: none;
+}
+
+.vlm-layout-page .vlm-region:is(:focus-visible, [aria-pressed="true"]) {
+  z-index: 1;
+  outline: 2px solid #1e40af;
+  outline-offset: 1px;
+  background: rgb(37 99 235 / 28%);
+}
+
+.vlm-layout-regions {
+  padding: 12px;
+  border-inline-start: 1px solid var(--soft-line);
+  overflow-wrap: anywhere;
+}
+
+.vlm-layout-regions ol {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding: 2px;
+  max-height: 220px;
+  overflow: auto;
+  list-style: none;
+}
+
+.vlm-layout-regions button {
+  width: 100%;
+  text-align: left;
+}
+
+.vlm-layout-regions button span {
+  margin-inline-end: 6px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.vlm-layout-regions button:is(:hover, [aria-pressed="true"]) {
+  background: var(--hover-fill);
+  border-color: var(--accent);
+}
+
+.vlm-region-details {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--soft-line);
+  font-size: 13px;
+}
+
+.vlm-region-details p {
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 640px) {
+  .vlm-layout-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .vlm-layout-regions {
+    border-inline-start: 0;
+    border-top: 1px solid var(--soft-line);
   }
 }

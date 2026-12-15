@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { getVlmLayout, VlmLayout } from "./tasks/[id]/vlm-layout";
 
 export type Job = {
   id: string;
@@ -65,12 +66,14 @@ function Timestamp({ value }: { value?: string }) {
 
 export function PipelineInspector({
   job,
+  pagePreviewBase,
   stale,
   cancelling,
   cancelError,
   onCancel,
 }: {
   job: Job;
+  pagePreviewBase: string;
   stale: boolean;
   cancelling: boolean;
   cancelError: string;
@@ -100,6 +103,7 @@ export function PipelineInspector({
   } = job.pipeline ?? {};
   const parserOutput = parsedOutput ?? job.result;
   const isVlm = job.method === "vlm";
+  const layout = isVlm ? getVlmLayout(parserOutput) : undefined;
   const document = {
     filename: job.filename,
     mimeType: job.mimeType,
@@ -125,7 +129,7 @@ export function PipelineInspector({
       output: parseStartedAt ? parserInput : null,
       handoff:
         isVlm
-          ? "The worker passes the uploaded PDF to the layout parser."
+          ? "The worker passes the uploaded document to the layout parser."
           : "The worker passes the uploaded document reference and parser configuration to Parse.",
     },
     {
@@ -171,7 +175,7 @@ export function PipelineInspector({
         job.status === "completed" && job.result != null
           ? { format: "JSON", available: true }
           : null,
-      handoff: "The saved JSON is available for export in Extracted Payload.",
+      handoff: "The worker saves the result as JSON.",
     },
   ] as const;
   const defaultStage =
@@ -180,7 +184,7 @@ export function PipelineInspector({
         stage.status === "failed" ||
         stage.status === "processing" ||
         stage.status === "queued",
-    )?.id ?? (job.status === "completed" ? "save" : "queue");
+    )?.id ?? (layout ? "parse" : job.status === "completed" ? "save" : "queue");
 
   return (
     <section className="pipeline-screen" aria-labelledby="pipeline-title">
@@ -249,7 +253,8 @@ export function PipelineInspector({
 
       <ol className="pipeline-stages">
         {stages.map((stage) => {
-          const open = expanded[stage.id] ?? stage.id === defaultStage;
+          const open = expanded[stage.id] ??
+            (stage.id === defaultStage || (stage.id === "parse" && !!layout));
           const panelId = `pipeline-${job.id}-${stage.id}`;
           const running =
             stage.status === "queued" || stage.status === "processing";
@@ -305,6 +310,9 @@ export function PipelineInspector({
                           </dd>
                         </div>
                       </dl>
+                      {stage.id === "parse" && layout && (
+                        <VlmLayout layout={layout} pagePreviewBase={pagePreviewBase} />
+                      )}
                       <div className="pipeline-payloads">
                         {(
                           [
