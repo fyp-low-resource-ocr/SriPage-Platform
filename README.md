@@ -4,6 +4,8 @@ SriPage is a local-first PDF parsing demo. The browser uploads PDFs directly to 
 
 See [DEVELOPMENT.md](./DEVELOPMENT.md) for the complete developer runbook, API-only workflow, Silo and Redis inspection commands, database queries, troubleshooting, and parser extension guide.
 
+See the [standalone PaddleOCR layout parser](./services/layout-parsers/paddleocr/README.md) to run PP-DocLayoutV2 and capture its inference output. Each layout parser has its own directory under `services/layout-parsers/`. OCR services will follow the same structure under `services/ocr-models/`.
+
 ## Development
 
 1. Start the dependencies with `docker compose -f docker-compose.dev.yml up -d`.
