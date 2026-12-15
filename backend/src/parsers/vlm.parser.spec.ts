@@ -141,4 +141,46 @@ describe('VLM layout parser', () => {
     expect(request).toHaveBeenCalledTimes(1);
     expect(existsSync(directory)).toBe(false);
   });
+
+  it('sends each detected page and its layout to OCR and returns the text', async () => {
+    const ocrUrl = 'http://ocr:8000/v1/ocr';
+    const ocrParser = new VlmParser(
+      {
+        get: (key: string) =>
+          ({ VLM_OCR_URL: ocrUrl, VLM_OCR_PRIVATE_KEY: 'ocr-key' })[key] ??
+          config.get(key),
+      } as ConfigService,
+      storage,
+    );
+    const predictions = ['සිංහල', 'අත්අකුරු'];
+    for (const text of predictions) {
+      request.mockResolvedValueOnce(Response.json(page)).mockResolvedValueOnce(
+        Response.json({
+          ...page,
+          annotations: [{ ...page.annotations[0], text }],
+        }),
+      );
+    }
+
+    const result = await ocrParser.parse(input);
+    expect(request).toHaveBeenCalledTimes(4);
+    for (const index of [0, 1]) {
+      const [url, options] = request.mock.calls[index * 2 + 1];
+      expect(String(url)).toBe(ocrUrl);
+      expect(options?.headers).toEqual({ Authorization: 'Bearer ocr-key' });
+      const form = options?.body as FormData;
+      expect(JSON.parse(form.get('layout') as string)).toEqual(page);
+      expect(await (form.get('document') as Blob).text()).toBe(
+        String(index + 1),
+      );
+    }
+    expect(result.fields).toMatchObject({
+      layout: {
+        annotations: [
+          { id: 'p1-r001', page: 1, text: predictions[0] },
+          { id: 'p2-r001', page: 2, text: predictions[1] },
+        ],
+      },
+    });
+  });
 });

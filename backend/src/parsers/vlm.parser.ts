@@ -45,6 +45,19 @@ export class VlmParser implements PdfParser {
         'The layout service configuration is missing or invalid.',
       );
     }
+    const ocrAddress = this.config.get<string>('VLM_OCR_URL')?.trim();
+    const ocrKey = this.config.get<string>('VLM_OCR_PRIVATE_KEY');
+    const ocrUrl = ocrAddress ? URL.parse(ocrAddress) : null;
+    if (
+      (ocrAddress || ocrKey) &&
+      (!ocrUrl ||
+        !['http:', 'https:'].includes(ocrUrl.protocol) ||
+        !ocrKey?.trim())
+    ) {
+      throw new ParserStepError(
+        'The OCR service configuration is missing or invalid.',
+      );
+    }
     url.searchParams.set('document_id', input.jobId);
     url.searchParams.set('name', input.filename);
     url.searchParams.set('source', input.filename);
@@ -118,6 +131,48 @@ export class VlmParser implements PdfParser {
           throw new ParserStepError(failedOperation);
         }
         const { metadata, annotations } = parsed.data;
+        if (ocrUrl && ocrKey && annotations.length) {
+          const form = new FormData();
+          form.set(
+            'document',
+            new Blob([new Uint8Array(body)], {
+              type: isPdf ? 'image/png' : mimeType,
+            }),
+            isPdf ? 'page.png' : input.filename,
+          );
+          form.set('layout', JSON.stringify(parsed.data));
+          failedOperation = `The OCR service could not be reached for page ${page}.`;
+          const ocr = await fetch(ocrUrl, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${ocrKey}` },
+            body: form,
+            redirect: 'error',
+            signal,
+          });
+          if (!ocr.ok) {
+            await ocr.body?.cancel();
+            throw new ParserStepError(
+              `OCR service returned HTTP ${ocr.status} on page ${page}`,
+            );
+          }
+          failedOperation = `OCR service returned invalid schema 1.1 JSON on page ${page}`;
+          const transcription = layoutResponse.safeParse(await ocr.json());
+          if (
+            !transcription.success ||
+            transcription.data.annotations.length !== annotations.length
+          ) {
+            throw new ParserStepError(failedOperation);
+          }
+          for (const [
+            index,
+            region,
+          ] of transcription.data.annotations.entries()) {
+            if (region.id !== annotations[index].id) {
+              throw new ParserStepError(failedOperation);
+            }
+            annotations[index].text = region.text;
+          }
+        }
         layout ??= {
           metadata: {
             ...metadata,
