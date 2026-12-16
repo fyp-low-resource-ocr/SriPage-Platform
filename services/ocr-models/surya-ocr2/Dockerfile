@@ -10,10 +10,9 @@ RUN apt-get update \
     && useradd --create-home --uid 10001 ocr \
     && install -d -o ocr -g ocr "$HF_HOME"
 WORKDIR /app
-COPY ocr-models/surya-ocr2/requirements.txt ./
+COPY requirements.txt ./
 RUN uv pip install --system --no-cache --torch-backend cu128 -r requirements.txt
-COPY layout-parsers/paddleocr/layout_schema.py ./
-COPY ocr-models/surya-ocr2/app.py ocr-models/surya-ocr2/model.py ./
+COPY app.py model.py layout_schema.py ./
 USER ocr
 EXPOSE 8000
 CMD ["python", "-m", "uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

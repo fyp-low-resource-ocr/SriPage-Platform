@@ -1,8 +1,6 @@
 services:
   ocr:
-    build:
-      context: ../..
-      dockerfile: ocr-models/surya-ocr2/Dockerfile
+    build: .
     environment:
       OCR_API_KEY: ${OCR_API_KEY:?set OCR_API_KEY}
       MODEL_NAME: ${MODEL_NAME:-datalab-to/surya-ocr-2}
