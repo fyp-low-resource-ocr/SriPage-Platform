@@ -1,0 +1,139 @@
+
+{
+  "metadata": {
+    "schemaVersion": "1.1",
+    "id": "sri-lanka-admin-document-001",
+    "name": "Sinhala Administrative Document",
+    "source": "page.png",
+    "pages": 1,
+    "coordinateSystem": {
+      "type": "normalized",
+      "range": [0, 1000],
+      "origin": "top-left",
+      "bboxFormat": "[x1, y1, x2, y2]"
+    },
+    "sourceRender": {
+      "page1Pixels": [620, 787]
+    },
+    "importantNote": "Bounding boxes identify text regions for OCR."
+  },
+  "annotations": [
+    {
+      "id": "header_1",
+      "page": 1,
+      "readingOrder": 1,
+      "label": "document_title",
+      "text": "",
+      "bbox": [135, 6, 984, 51],
+      "language": "si"
+    },
+    {
+      "id": "header_2",
+      "page": 1,
+      "readingOrder": 2,
+      "label": "document_subtitle",
+      "text": "",
+      "bbox": [500, 51, 792, 83],
+      "language": "si"
+    },
+    {
+      "id": "section_heading_1",
+      "page": 1,
+      "readingOrder": 3,
+      "label": "section_heading",
+      "text": "",
+      "bbox": [3, 165, 226, 188],
+      "language": "si"
+    },
+    {
+      "id": "page_mark",
+      "page": 1,
+      "readingOrder": 4,
+      "label": "page_reference",
+      "text": "",
+      "bbox": [331, 164, 371, 187],
+      "language": "si"
+    },
+    {
+      "id": "intro_paragraph",
+      "page": 1,
+      "readingOrder": 5,
+      "label": "paragraph",
+      "text": "",
+      "bbox": [3, 208, 879, 252],
+      "language": "si"
+    },
+    {
+      "id": "main_paragraph",
+      "page": 1,
+      "readingOrder": 6,
+      "label": "paragraph",
+      "text": "",
+      "bbox": [3, 278, 879, 484],
+      "language": "si"
+    },
+    {
+      "id": "first_signoff",
+      "page": 1,
+      "readingOrder": 7,
+      "label": "signature_and_designation",
+      "text": "",
+      "bbox": [532, 540, 690, 577],
+      "language": "si"
+    },
+    {
+      "id": "approval_heading_1",
+      "page": 1,
+      "readingOrder": 8,
+      "label": "approval_heading",
+      "text": "",
+      "bbox": [8, 610, 334, 633],
+      "language": "si"
+    },
+    {
+      "id": "approval_text_1",
+      "page": 1,
+      "readingOrder": 9,
+      "label": "approval_statement",
+      "text": "",
+      "bbox": [329, 656, 448, 680],
+      "language": "si"
+    },
+    {
+      "id": "approval_signoff_1",
+      "page": 1,
+      "readingOrder": 10,
+      "label": "signature_and_designation",
+      "text": "",
+      "bbox": [552, 708, 842, 746],
+      "language": "si"
+    },
+    {
+      "id": "approval_heading_2",
+      "page": 1,
+      "readingOrder": 11,
+      "label": "approval_heading",
+      "text": "",
+      "bbox": [10, 778, 374, 803],
+      "language": "si"
+    },
+    {
+      "id": "approval_text_2",
+      "page": 1,
+      "readingOrder": 12,
+      "label": "approval_statement",
+      "text": "",
+      "bbox": [348, 826, 468, 851],
+      "language": "si"
+    },
+    {
+      "id": "approval_signoff_2",
+      "page": 1,
+      "readingOrder": 13,
+      "label": "signature_and_designation",
+      "text": "",
+      "bbox": [552, 902, 848, 945],
+      "language": "si"
+    }
+  ]
+}
