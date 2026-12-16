@@ -1,0 +1,29 @@
+services:
+  ocr:
+    build:
+      context: ../..
+      dockerfile: ocr-models/surya-ocr2/Dockerfile
+    environment:
+      OCR_API_KEY: ${OCR_API_KEY:?set OCR_API_KEY}
+      MODEL_NAME: ${MODEL_NAME:-datalab-to/surya-ocr-2}
+      OCR_ADAPTER_REPO: ${OCR_ADAPTER_REPO:-Methmii/sripage-surya-ocr2-handwritten}
+      HF_TOKEN: ${HF_TOKEN:-}
+    ports:
+      - "${OCR_BIND_ADDRESS:-127.0.0.1}:${OCR_PORT:-8002}:8000"
+    volumes:
+      - model-cache:/home/ocr/.cache/huggingface
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30m
+volumes:
+  model-cache:
