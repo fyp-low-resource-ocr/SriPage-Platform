@@ -1,0 +1,22 @@
+services:
+  layout-parser:
+    build:
+      context: .
+      target: gpu
+    environment:
+      LAYOUT_API_KEY: ${LAYOUT_API_KEY:?set LAYOUT_API_KEY}
+    ports:
+      - "${LAYOUT_BIND_ADDRESS:-127.0.0.1}:${LAYOUT_PORT:-8003}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5m
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
