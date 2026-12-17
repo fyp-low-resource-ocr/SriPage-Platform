@@ -4,11 +4,13 @@ SriPage is a local-first PDF parsing demo. The browser uploads PDFs directly to 
 
 See [DEVELOPMENT.md](./DEVELOPMENT.md) for the complete developer runbook, API-only workflow, Silo and Redis inspection commands, database queries, troubleshooting, and parser extension guide.
 
-See the [standalone PaddleOCR layout parser](./services/layout-parsers/paddleocr/README.md) to run PP-DocLayoutV2 and capture its inference output. Each layout parser has its own directory under `services/layout-parsers/`. See the [Sinhala handwriting OCR service](./services/ocr-models/llama32-vision/README.md) to transcribe the detected regions with the Llama 3.2 Vision adapter.
+Run [PaddleOCR PP-DocLayoutV2](./services/layout-parsers/paddleocr/README.md) for layout detection and [Surya OCR-2](./services/ocr-models/surya-ocr2/README.md) for Sinhala handwriting transcription.
 
 For VLM jobs, set `VLM_LAYOUT_PARSER_MODEL=PP-DocLayoutV2`, `VLM_LAYOUT_PARSER_URL` to the service's full `/v1/layout` URL, and `VLM_LAYOUT_PARSER_PRIVATE_KEY` to its bearer key. Use `backend/.env` for a local worker or the root Compose environment for the containerized worker. Use a URL reachable from the worker. A native worker needs Poppler’s `pdfinfo` and `pdftoppm` on its PATH. The native API also needs `pdftoppm` for VLM page previews. The backend image includes both tools.
 
-The worker renders PDFs in page order and sends JPEG and PNG uploads directly as single pages. It saves annotations under `fields.layout` in the result JSON. OCR is a later step, so PaddleOCR layout annotations have empty text.
+Set `VLM_OCR_URL` to Surya's full `/v1/ocr` URL and `VLM_OCR_PRIVATE_KEY` to its `OCR_API_KEY` in the same worker environment. For a native worker reaching Surya locally, use `http://127.0.0.1:8002/v1/ocr`. For a containerized worker, use an address reachable from inside the container.
+
+The worker renders PDFs in page order and sends JPEG and PNG uploads directly as single pages. It sends each nonempty layout and its page image to OCR and saves the transcribed annotations under `fields.layout` in the result JSON. Leave both OCR settings empty to run layout detection alone.
 
 ## Development
 

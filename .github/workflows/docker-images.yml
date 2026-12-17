@@ -142,7 +142,7 @@ jobs:
             -f compose.prod.yml \
             --env-file .env \
             --env-file version.env \
-            pull backend frontend
+            pull backend worker frontend
 
       - name: Deploy application
         working-directory: /home/sripage-deploy/SriPage-Platform

@@ -101,7 +101,7 @@ services:
     ports:
       - "127.0.0.1:${BACKEND_HOST_PORT:-3100}:3000"
 
-    environment:
+    environment: &backend-env
       NODE_ENV: production
 
       DATABASE_URL: "postgres://${POSTGRES_USER:-sripage}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-sripage}"
@@ -117,7 +117,7 @@ services:
 
       CORS_ORIGIN: "${CORS_ORIGIN:-http://localhost:3001}"
 
-    depends_on:
+    depends_on: &backend-dependencies
       postgres:
         condition: service_healthy
 
@@ -133,6 +133,24 @@ services:
       - web
       - internal
 
+
+  worker:
+    image: "ghcr.io/fyp-low-resource-ocr/sripage-backend:${APP_VERSION:?set APP_VERSION}"
+    restart: unless-stopped
+    init: true
+    command: ["node", "dist/worker-main"]
+    environment:
+      <<: *backend-env
+      VLM_LAYOUT_PARSER_MODEL: "${VLM_LAYOUT_PARSER_MODEL:-PP-DocLayoutV2}"
+      VLM_LAYOUT_PARSER_URL: "${VLM_LAYOUT_PARSER_URL:-}"
+      VLM_LAYOUT_PARSER_PRIVATE_KEY: "${VLM_LAYOUT_PARSER_PRIVATE_KEY:-}"
+      VLM_OCR_URL: "${VLM_OCR_URL:-}"
+      VLM_OCR_PRIVATE_KEY: "${VLM_OCR_PRIVATE_KEY:-}"
+    depends_on: *backend-dependencies
+    stop_grace_period: 30s
+    networks:
+      - web
+      - internal
 
   frontend:
     image: "ghcr.io/fyp-low-resource-ocr/sripage-frontend:${APP_VERSION:?set APP_VERSION}"
