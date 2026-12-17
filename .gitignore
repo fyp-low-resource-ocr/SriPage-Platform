@@ -35,6 +35,7 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!/deploy/.env.example
 !/services/ocr-models/llama32-vision/.env.example
 !/services/ocr-models/surya-ocr2/.env.example
 /services/ocr-models/llama32-vision/artifacts/

@@ -24,7 +24,9 @@ The worker renders PDFs in page order and sends JPEG and PNG uploads directly as
 
 The VLM deployment uses one Compose file for the frontend, API, worker, PostgreSQL, Redis, Silo, PaddleOCR PP-DocLayoutV2, and Surya OCR-2. Run it on a Linux x86-64 host with an NVIDIA GPU and NVIDIA Container Toolkit. PaddleOCR runs on CPU and Surya runs on GPU.
 
-From the repository root, copy `.env.example` to `.env`. Set `APP_VERSION` to a published application image tag and set `REDIS_PASSWORD`, `VLM_LAYOUT_PARSER_PRIVATE_KEY`, and `VLM_OCR_PRIVATE_KEY`. Replace the sample database and storage credentials. Set `CORS_ORIGIN` and `STORAGE_PUBLIC_ENDPOINT` to the browser-facing URLs. The default host ports are 3101 for the frontend, 3100 for the loopback API, and 9100 for the loopback Silo API. The published frontend image must have been built with the browser-facing `NEXT_PUBLIC_API_URL`. Set `HF_TOKEN` if Hugging Face authentication is needed.
+From the repository root, copy [deploy/.env.example](./deploy/.env.example) to `.env` for a new deployment. Fill in `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `STORAGE_SECRET_KEY`, `VLM_LAYOUT_PARSER_PRIVATE_KEY`, and `VLM_OCR_PRIVATE_KEY`. Run `openssl rand -hex 32` separately for each secret. When updating an existing deployment, keep its database and storage credentials and add any missing settings.
+
+Use a published application image tag for `APP_VERSION`. Set `CORS_ORIGIN` and `STORAGE_PUBLIC_ENDPOINT` to the browser-facing URLs. The default host ports are 3101 for the frontend, 3100 for the loopback API, and 9100 for the loopback Silo API. Set the GitHub Actions repository variable `NEXT_PUBLIC_API_URL` to the browser-facing API URL before building the frontend image. Set `HF_TOKEN` if Hugging Face authentication is needed.
 
 ```bash
 docker compose --env-file .env -f deploy/compose.prod.yml up -d --build
