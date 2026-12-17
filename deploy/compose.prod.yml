@@ -112,13 +112,13 @@ services:
       REDIS_URL: "redis://:${REDIS_PASSWORD}@redis:6379"
 
       STORAGE_ENDPOINT: http://silo:9000
-      STORAGE_PUBLIC_ENDPOINT: "${STORAGE_PUBLIC_ENDPOINT:-http://localhost:9100}"
+      STORAGE_PUBLIC_ENDPOINT: "${STORAGE_PUBLIC_ENDPOINT:-/api/storage}"
       STORAGE_BUCKET: "${STORAGE_BUCKET:-sripage}"
 
       STORAGE_ACCESS_KEY: "${STORAGE_ACCESS_KEY}"
       STORAGE_SECRET_KEY: "${STORAGE_SECRET_KEY}"
 
-      CORS_ORIGIN: "${CORS_ORIGIN:-http://localhost:3001}"
+      CORS_ORIGIN: "${CORS_ORIGIN:-http://localhost:${FRONTEND_HOST_PORT:-3101}}"
 
     depends_on: &backend-dependencies
       postgres:
@@ -207,6 +207,10 @@ services:
     build:
       context: ../frontend
       dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: "${NEXT_PUBLIC_API_URL:-/api}"
+        BACKEND_INTERNAL_URL: http://backend:3000
+        STORAGE_INTERNAL_URL: http://silo:9000
     image: sripage-frontend:local
     restart: unless-stopped
     init: true
@@ -222,6 +226,7 @@ services:
 
     networks:
       - web
+      - internal
 
 
 volumes:

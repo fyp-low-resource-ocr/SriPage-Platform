@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+
+deploy_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+if [ ! -r "$deploy_dir/.env" ]; then
+  printf '%s\n' "Copy $deploy_dir/.env.example to $deploy_dir/.env and fill in the secrets." >&2
+  exit 1
+fi
+
+exec env -i PATH="$PATH" HOME="$HOME" docker compose \
+  --project-directory "$deploy_dir" \
+  --env-file "$deploy_dir/.env" \
+  -f "$deploy_dir/compose.prod.yml" "$@"

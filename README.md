@@ -24,20 +24,22 @@ The worker renders PDFs in page order and sends JPEG and PNG uploads directly as
 
 The VLM deployment uses one Compose file for the frontend, API, worker, PostgreSQL, Redis, Silo, PaddleOCR PP-DocLayoutV2, and Surya OCR-2. Run it on a Linux x86-64 host with an NVIDIA GPU and NVIDIA Container Toolkit. PaddleOCR runs on CPU and Surya runs on GPU.
 
-From the repository root, copy [deploy/.env.example](./deploy/.env.example) to `.env` for a new deployment. Fill in `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `STORAGE_SECRET_KEY`, `VLM_LAYOUT_PARSER_PRIVATE_KEY`, and `VLM_OCR_PRIVATE_KEY`. Run `openssl rand -hex 32` separately for each secret. When updating an existing deployment, keep its database and storage credentials and add any missing settings.
+From the repository root, copy [deploy/.env.example](./deploy/.env.example) to `deploy/.env` for a new deployment. Fill in `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `STORAGE_SECRET_KEY`, `VLM_LAYOUT_PARSER_PRIVATE_KEY`, and `VLM_OCR_PRIVATE_KEY`. Run `openssl rand -hex 32` separately for each secret. When updating an existing deployment, keep its database and storage credentials and add any missing settings.
 
-Use a published application image tag for `APP_VERSION`. Set `CORS_ORIGIN` and `STORAGE_PUBLIC_ENDPOINT` to the browser-facing URLs. The default host ports are 3101 for the frontend, 3100 for the loopback API, and 9100 for the loopback Silo API. Set the GitHub Actions repository variable `NEXT_PUBLIC_API_URL` to the browser-facing API URL before building the frontend image. Set `HF_TOKEN` if Hugging Face authentication is needed.
+For public access, serve the frontend over HTTPS with a reverse proxy forwarding the entire site to port 3101. Keep `NEXT_PUBLIC_API_URL=/api` and `STORAGE_PUBLIC_ENDPOINT=/api/storage` so job requests, PDF uploads, and result downloads use the frontend origin. The frontend forwards these requests to the API and Silo over Docker’s network. Set the reverse proxy’s request body limit to accommodate the PDF sizes you accept. Set `HF_TOKEN` if Hugging Face authentication is needed.
+
+For an existing deployment, replace any absolute `STORAGE_PUBLIC_ENDPOINT` and `NEXT_PUBLIC_API_URL` overrides in `deploy/.env` with the paths above, then rebuild the frontend.
+
+The deployment launcher loads `deploy/.env` with a clean shell environment.
 
 ```bash
-docker compose --env-file .env -f deploy/compose.prod.yml up -d --build
-docker compose --env-file .env -f deploy/compose.prod.yml ps
+./deploy/compose up -d --build
+./deploy/compose ps
 ```
 
 The worker starts after both model services pass their health checks and uses their internal Docker addresses. The first build downloads the PaddleOCR layout model. Surya downloads its base model and adapter on first startup and reuses the `surya_model_cache` volume on subsequent starts.
 
-If Compose warns that part of a secret is an unset variable, single-quote the existing value in `.env` so Compose preserves literal dollar signs. Validate with `docker compose --env-file .env -f deploy/compose.prod.yml config --quiet`.
-
-For private GHCR images, run `docker login ghcr.io -u YOUR_GITHUB_USERNAME` and enter a classic GitHub personal access token with `read:packages` when prompted for a password. The account needs read access to both packages. If you run Compose with `sudo`, run the login with `sudo` too. If the pull still fails, verify package access and that `APP_VERSION` was published for both images.
+If Compose warns that part of a secret is an unset variable, single-quote the existing value in `deploy/.env` so Compose preserves literal dollar signs. Validate with `./deploy/compose config --quiet`.
 
 ### Source-build application stack
 
@@ -51,6 +53,6 @@ The frontend dashboard is available on port 3001, the API on port 3000, the inte
 
 ### Migrating an existing MinIO deployment
 
-Keep the same Compose project name so Silo mounts the existing storage volume. Stop the old stack with the previous Compose configuration and back up the object volume before starting Silo. Keep the existing bucket name and credentials. Rename `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, and `MINIO_BUCKET` to their `STORAGE_*` equivalents, and combine the old public host, port, and TLS settings into the full `STORAGE_PUBLIC_ENDPOINT` URL. For an API or worker running outside Compose, set `STORAGE_ENDPOINT` to its full internal URL too. The production manifests use `SILO_HOST_PORT` for the host-side S3 API port, and the deployment manifest uses `SILO_IMAGE` and `SILO_CONSOLE_HOST_PORT`.
+Keep the same Compose project name so Silo mounts the existing storage volume. Stop the old stack with the previous Compose configuration and back up the object volume before starting Silo. Keep the existing bucket name and credentials. Rename `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, and `MINIO_BUCKET` to their `STORAGE_*` equivalents, and use `STORAGE_PUBLIC_ENDPOINT=/api/storage` for the frontend proxy in `deploy/compose.prod.yml`. For the source-build stack with direct browser access to Silo, combine the old public host, port, and TLS settings into the full `STORAGE_PUBLIC_ENDPOINT` URL. For an API or worker running outside Compose, set `STORAGE_ENDPOINT` to its full internal URL too. The production manifests use `SILO_HOST_PORT` for the host-side S3 API port, and the deployment manifest uses `SILO_IMAGE` and `SILO_CONSOLE_HOST_PORT`.
 
 After startup, check that an existing artifact downloads and a new upload completes. See the [Silo migration guide](https://silo.pigsty.io/compatibility/migration/).
