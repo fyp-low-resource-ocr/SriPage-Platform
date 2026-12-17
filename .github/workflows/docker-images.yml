@@ -81,7 +81,6 @@ jobs:
 
   deploy:
     name: Deploy Production
-
     needs:
       - build-backend
       - build-frontend
@@ -105,61 +104,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Login to GHCR
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Update deployment configuration
-        run: |
-          install -m 644 \
-            deploy/compose.prod.yml \
-            /home/sripage-deploy/SriPage-Platform/compose.prod.yml
-
-          printf 'APP_VERSION=%s\n' "$GITHUB_SHA" \
-            > /home/sripage-deploy/SriPage-Platform/version.env
-
-          chmod 600 \
-            /home/sripage-deploy/SriPage-Platform/version.env
+      - name: Link production environment
+        run: ln -s /home/sripage-deploy/SriPage-Platform/.env deploy/.env
 
       - name: Validate production configuration
-        working-directory: /home/sripage-deploy/SriPage-Platform
-        run: |
-          docker compose \
-            -p sripage-platform \
-            -f compose.prod.yml \
-            --env-file .env \
-            --env-file version.env \
-            config --quiet
-
-      - name: Pull application images
-        working-directory: /home/sripage-deploy/SriPage-Platform
-        run: |
-          docker compose \
-            -p sripage-platform \
-            -f compose.prod.yml \
-            --env-file .env \
-            --env-file version.env \
-            pull backend frontend
+        run: ./deploy/compose config --quiet
 
       - name: Deploy application
-        working-directory: /home/sripage-deploy/SriPage-Platform
-        run: |
-          docker compose \
-            -p sripage-platform \
-            -f compose.prod.yml \
-            --env-file .env \
-            --env-file version.env \
-            up -d --remove-orphans
+        run: ./deploy/compose up -d --build --remove-orphans
 
       - name: Show deployment status
-        working-directory: /home/sripage-deploy/SriPage-Platform
-        run: |
-          docker compose \
-            -p sripage-platform \
-            -f compose.prod.yml \
-            --env-file .env \
-            --env-file version.env \
-            ps
+        run: ./deploy/compose ps

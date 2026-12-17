@@ -142,8 +142,8 @@ describe('VLM layout parser', () => {
     expect(existsSync(directory)).toBe(false);
   });
 
-  it('sends each detected page and its layout to OCR and returns the text', async () => {
-    const ocrUrl = 'http://ocr:8000/v1/ocr';
+  it('sends each detected page and its layout to Surya OCR and returns the text', async () => {
+    const ocrUrl = 'http://127.0.0.1:8002/v1/ocr';
     const ocrParser = new VlmParser(
       {
         get: (key: string) =>
@@ -170,9 +170,10 @@ describe('VLM layout parser', () => {
       expect(options?.headers).toEqual({ Authorization: 'Bearer ocr-key' });
       const form = options?.body as FormData;
       expect(JSON.parse(form.get('layout') as string)).toEqual(page);
-      expect(await (form.get('document') as Blob).text()).toBe(
-        String(index + 1),
-      );
+      const image = form.get('document') as File;
+      expect(image.name).toBe('page.png');
+      expect(image.type).toBe('image/png');
+      expect(await image.text()).toBe(String(index + 1));
     }
     expect(result.fields).toMatchObject({
       layout: {

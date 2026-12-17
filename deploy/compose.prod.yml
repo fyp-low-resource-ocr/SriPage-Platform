@@ -94,14 +94,17 @@ services:
 
 
   backend:
-    image: "ghcr.io/fyp-low-resource-ocr/sripage-backend:${APP_VERSION:?set APP_VERSION}"
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    image: sripage-backend:local
     restart: unless-stopped
     init: true
 
     ports:
       - "127.0.0.1:${BACKEND_HOST_PORT:-3100}:3000"
 
-    environment:
+    environment: &backend-env
       NODE_ENV: production
 
       DATABASE_URL: "postgres://${POSTGRES_USER:-sripage}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-sripage}"
@@ -109,15 +112,15 @@ services:
       REDIS_URL: "redis://:${REDIS_PASSWORD}@redis:6379"
 
       STORAGE_ENDPOINT: http://silo:9000
-      STORAGE_PUBLIC_ENDPOINT: "${STORAGE_PUBLIC_ENDPOINT:-http://localhost:9100}"
+      STORAGE_PUBLIC_ENDPOINT: "${STORAGE_PUBLIC_ENDPOINT:-/api/storage}"
       STORAGE_BUCKET: "${STORAGE_BUCKET:-sripage}"
 
       STORAGE_ACCESS_KEY: "${STORAGE_ACCESS_KEY}"
       STORAGE_SECRET_KEY: "${STORAGE_SECRET_KEY}"
 
-      CORS_ORIGIN: "${CORS_ORIGIN:-http://localhost:3001}"
+      CORS_ORIGIN: "${CORS_ORIGIN:-http://localhost:${FRONTEND_HOST_PORT:-3101}}"
 
-    depends_on:
+    depends_on: &backend-dependencies
       postgres:
         condition: service_healthy
 
@@ -134,8 +137,81 @@ services:
       - internal
 
 
+  paddleocr:
+    build:
+      context: "${OCR_SERVICES_DIR:-../services}/layout-parsers/paddleocr"
+      target: cpu
+    restart: unless-stopped
+    init: true
+    environment:
+      LAYOUT_API_KEY: "${VLM_LAYOUT_PARSER_PRIVATE_KEY:?set VLM_LAYOUT_PARSER_PRIVATE_KEY}"
+    healthcheck: &model-healthcheck
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    networks:
+      - internal
+
+  surya:
+    build:
+      context: "${OCR_SERVICES_DIR:-../services}/ocr-models/surya-ocr2"
+    restart: unless-stopped
+    init: true
+    environment:
+      OCR_API_KEY: "${VLM_OCR_PRIVATE_KEY:?set VLM_OCR_PRIVATE_KEY}"
+      MODEL_NAME: "${SURYA_MODEL_NAME:-datalab-to/surya-ocr-2}"
+      OCR_ADAPTER_REPO: "${SURYA_ADAPTER_REPO:-Methmii/sripage-surya-ocr2-handwritten}"
+      HF_TOKEN: "${HF_TOKEN:-}"
+    volumes:
+      - surya_model_cache:/home/ocr/.cache/huggingface
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      <<: *model-healthcheck
+      start_period: 30m
+    networks:
+      - internal
+
+  worker:
+    image: sripage-backend:local
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    command: ["node", "dist/worker-main"]
+    environment:
+      <<: *backend-env
+      VLM_LAYOUT_PARSER_MODEL: PP-DocLayoutV2
+      VLM_LAYOUT_PARSER_URL: http://paddleocr:8000/v1/layout
+      VLM_LAYOUT_PARSER_PRIVATE_KEY: "${VLM_LAYOUT_PARSER_PRIVATE_KEY:?set VLM_LAYOUT_PARSER_PRIVATE_KEY}"
+      VLM_OCR_URL: http://surya:8000/v1/ocr
+      VLM_OCR_PRIVATE_KEY: "${VLM_OCR_PRIVATE_KEY:?set VLM_OCR_PRIVATE_KEY}"
+    depends_on:
+      <<: *backend-dependencies
+      paddleocr:
+        condition: service_healthy
+      surya:
+        condition: service_healthy
+    stop_grace_period: 30s
+    networks:
+      - web
+      - internal
+
   frontend:
-    image: "ghcr.io/fyp-low-resource-ocr/sripage-frontend:${APP_VERSION:?set APP_VERSION}"
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: "${NEXT_PUBLIC_API_URL:-/api}"
+        BACKEND_INTERNAL_URL: http://backend:3000
+        STORAGE_INTERNAL_URL: http://silo:9000
+    image: sripage-frontend:local
     restart: unless-stopped
     init: true
 
@@ -150,12 +226,14 @@ services:
 
     networks:
       - web
+      - internal
 
 
 volumes:
   postgres_data:
   redis_data:
   minio_data:
+  surya_model_cache:
 
 
 networks:
@@ -164,3 +242,4 @@ networks:
 
   internal:
     driver: bridge
+

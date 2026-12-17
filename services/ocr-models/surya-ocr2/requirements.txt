@@ -1,0 +1,9 @@
+fastapi>=0.116,<1
+uvicorn>=0.35,<1
+python-multipart>=0.0.22,<1
+pillow>=11,<13
+pydantic>=2,<3
+
+transformers==5.17.0
+peft==0.22.0
+unsloth

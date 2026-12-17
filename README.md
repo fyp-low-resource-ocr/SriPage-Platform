@@ -4,11 +4,13 @@ SriPage is a local-first PDF parsing demo. The browser uploads PDFs directly to 
 
 See [DEVELOPMENT.md](./DEVELOPMENT.md) for the complete developer runbook, API-only workflow, Silo and Redis inspection commands, database queries, troubleshooting, and parser extension guide.
 
-See the [standalone PaddleOCR layout parser](./services/layout-parsers/paddleocr/README.md) to run PP-DocLayoutV2 and capture its inference output. Each layout parser has its own directory under `services/layout-parsers/`. See the [Sinhala handwriting OCR service](./services/ocr-models/llama32-vision/README.md) to transcribe the detected regions with the Llama 3.2 Vision adapter.
+Run [PaddleOCR PP-DocLayoutV2](./services/layout-parsers/paddleocr/README.md) for layout detection and [Surya OCR-2](./services/ocr-models/surya-ocr2/README.md) for Sinhala handwriting transcription.
 
 For VLM jobs, set `VLM_LAYOUT_PARSER_MODEL=PP-DocLayoutV2`, `VLM_LAYOUT_PARSER_URL` to the service's full `/v1/layout` URL, and `VLM_LAYOUT_PARSER_PRIVATE_KEY` to its bearer key. Use `backend/.env` for a local worker or the root Compose environment for the containerized worker. Use a URL reachable from the worker. A native worker needs Poppler’s `pdfinfo` and `pdftoppm` on its PATH. The native API also needs `pdftoppm` for VLM page previews. The backend image includes both tools.
 
-The worker renders PDFs in page order and sends JPEG and PNG uploads directly as single pages. It saves annotations under `fields.layout` in the result JSON. OCR is a later step, so PaddleOCR layout annotations have empty text.
+Set `VLM_OCR_URL` to Surya's full `/v1/ocr` URL and `VLM_OCR_PRIVATE_KEY` to its `OCR_API_KEY` in the same worker environment. For a native worker reaching Surya locally, use `http://127.0.0.1:8002/v1/ocr`. For a containerized worker, use an address reachable from inside the container.
+
+The worker renders PDFs in page order and sends JPEG and PNG uploads directly as single pages. It sends each nonempty layout and its page image to OCR and saves the transcribed annotations under `fields.layout` in the result JSON. Leave both OCR settings empty to run layout detection alone.
 
 ## Development
 
@@ -20,7 +22,28 @@ The worker renders PDFs in page order and sends JPEG and PNG uploads directly as
 
 ## Production
 
-Copy the root `.env.example` to `.env`, set the secrets and public Silo endpoint, then run:
+The VLM deployment uses one Compose file for the frontend, API, worker, PostgreSQL, Redis, Silo, PaddleOCR PP-DocLayoutV2, and Surya OCR-2. Run it on a Linux x86-64 host with an NVIDIA GPU and NVIDIA Container Toolkit. PaddleOCR runs on CPU and Surya runs on GPU.
+
+From the repository root, copy [deploy/.env.example](./deploy/.env.example) to `deploy/.env` for a new deployment. Fill in `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `STORAGE_SECRET_KEY`, `VLM_LAYOUT_PARSER_PRIVATE_KEY`, and `VLM_OCR_PRIVATE_KEY`. Run `openssl rand -hex 32` separately for each secret. When updating an existing deployment, keep its database and storage credentials and add any missing settings.
+
+For public access, serve the frontend over HTTPS with a reverse proxy forwarding the entire site to port 3101. Keep `NEXT_PUBLIC_API_URL=/api` and `STORAGE_PUBLIC_ENDPOINT=/api/storage` so job requests, PDF uploads, and result downloads use the frontend origin. The frontend forwards these requests to the API and Silo over Docker’s network. Set the reverse proxy’s request body limit to accommodate the PDF sizes you accept. Set `HF_TOKEN` if Hugging Face authentication is needed.
+
+For an existing deployment, replace any absolute `STORAGE_PUBLIC_ENDPOINT` and `NEXT_PUBLIC_API_URL` overrides in `deploy/.env` with the paths above, then rebuild the frontend.
+
+The deployment launcher loads `deploy/.env` with a clean shell environment.
+
+```bash
+./deploy/compose up -d --build
+./deploy/compose ps
+```
+
+The worker starts after both model services pass their health checks and uses their internal Docker addresses. The first build downloads the PaddleOCR layout model. Surya downloads its base model and adapter on first startup and reuses the `surya_model_cache` volume on subsequent starts.
+
+If Compose warns that part of a secret is an unset variable, single-quote the existing value in `deploy/.env` so Compose preserves literal dollar signs. Validate with `./deploy/compose config --quiet`.
+
+### Source-build application stack
+
+The source-build stack accepts externally hosted model endpoints. Copy the root `.env.example` to `.env` and set the secrets and public Silo endpoint.
 
 ```bash
 docker compose --env-file .env -f docker-compose.prod.yml up --build
@@ -30,6 +53,6 @@ The frontend dashboard is available on port 3001, the API on port 3000, the inte
 
 ### Migrating an existing MinIO deployment
 
-Keep the same Compose project name so Silo mounts the existing storage volume. Stop the old stack with the previous Compose configuration and back up the object volume before starting Silo. Keep the existing bucket name and credentials. Rename `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, and `MINIO_BUCKET` to their `STORAGE_*` equivalents, and combine the old public host, port, and TLS settings into the full `STORAGE_PUBLIC_ENDPOINT` URL. For an API or worker running outside Compose, set `STORAGE_ENDPOINT` to its full internal URL too. The production manifests use `SILO_HOST_PORT` for the host-side S3 API port, and the deployment manifest uses `SILO_IMAGE` and `SILO_CONSOLE_HOST_PORT`.
+Keep the same Compose project name so Silo mounts the existing storage volume. Stop the old stack with the previous Compose configuration and back up the object volume before starting Silo. Keep the existing bucket name and credentials. Rename `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, and `MINIO_BUCKET` to their `STORAGE_*` equivalents, and use `STORAGE_PUBLIC_ENDPOINT=/api/storage` for the frontend proxy in `deploy/compose.prod.yml`. For the source-build stack with direct browser access to Silo, combine the old public host, port, and TLS settings into the full `STORAGE_PUBLIC_ENDPOINT` URL. For an API or worker running outside Compose, set `STORAGE_ENDPOINT` to its full internal URL too. The production manifests use `SILO_HOST_PORT` for the host-side S3 API port, and the deployment manifest uses `SILO_IMAGE` and `SILO_CONSOLE_HOST_PORT`.
 
 After startup, check that an existing artifact downloads and a new upload completes. See the [Silo migration guide](https://silo.pigsty.io/compatibility/migration/).

@@ -20,6 +20,7 @@ const SIGNED_URL_TTL_SECONDS = 900;
 export class S3ObjectStorage implements ObjectStorage, OnModuleInit {
   private readonly client: S3Client;
   private readonly presignClient: S3Client;
+  private readonly publicPath: string;
   private readonly bucket: string;
   private readonly region: string;
 
@@ -38,9 +39,14 @@ export class S3ObjectStorage implements ObjectStorage, OnModuleInit {
       },
     };
     this.client = new S3Client({ ...options, endpoint });
+    const publicEndpoint = config.get('STORAGE_PUBLIC_ENDPOINT', endpoint);
+    this.publicPath =
+      publicEndpoint.startsWith('/') && !publicEndpoint.startsWith('//')
+        ? publicEndpoint.replace(/\/+$/, '')
+        : '';
     this.presignClient = new S3Client({
       ...options,
-      endpoint: config.get('STORAGE_PUBLIC_ENDPOINT', endpoint),
+      endpoint: this.publicPath ? endpoint : publicEndpoint,
     });
   }
 
@@ -74,12 +80,13 @@ export class S3ObjectStorage implements ObjectStorage, OnModuleInit {
     }
   }
 
-  presignUpload(objectKey: string) {
-    return getSignedUrl(
+  async presignUpload(objectKey: string) {
+    const url = await getSignedUrl(
       this.presignClient,
       new PutObjectCommand({ Bucket: this.bucket, Key: objectKey }),
       { expiresIn: SIGNED_URL_TTL_SECONDS },
     );
+    return this.toPublicUrl(url);
   }
 
   async openReadStream(objectKey: string, signal: AbortSignal) {
@@ -103,11 +110,18 @@ export class S3ObjectStorage implements ObjectStorage, OnModuleInit {
     );
   }
 
-  presignDownload(objectKey: string) {
-    return getSignedUrl(
+  async presignDownload(objectKey: string) {
+    const url = await getSignedUrl(
       this.presignClient,
       new GetObjectCommand({ Bucket: this.bucket, Key: objectKey }),
       { expiresIn: SIGNED_URL_TTL_SECONDS },
     );
+    return this.toPublicUrl(url);
+  }
+
+  private toPublicUrl(url: string) {
+    if (!this.publicPath) return url;
+    const { pathname, search } = new URL(url);
+    return `${this.publicPath}${pathname}${search}`;
   }
 }
