@@ -81,6 +81,8 @@ jobs:
 
   deploy:
     name: Deploy Production
+    env:
+      OCR_SERVICES_DIR: ${{ github.workspace }}/services
 
     needs:
       - build-backend
@@ -152,7 +154,7 @@ jobs:
             -f compose.prod.yml \
             --env-file .env \
             --env-file version.env \
-            up -d --remove-orphans
+            up -d --build --remove-orphans
 
       - name: Show deployment status
         working-directory: /home/sripage-deploy/SriPage-Platform

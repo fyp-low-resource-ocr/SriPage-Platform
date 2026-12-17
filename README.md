@@ -22,7 +22,20 @@ The worker renders PDFs in page order and sends JPEG and PNG uploads directly as
 
 ## Production
 
-Copy the root `.env.example` to `.env`, set the secrets and public Silo endpoint, then run:
+The VLM deployment uses one Compose file for the frontend, API, worker, PostgreSQL, Redis, Silo, PaddleOCR PP-DocLayoutV2, and Surya OCR-2. Run it on a Linux x86-64 host with an NVIDIA GPU and NVIDIA Container Toolkit. PaddleOCR runs on CPU and Surya runs on GPU.
+
+From the repository root, copy `.env.example` to `.env`. Set `APP_VERSION` to a published application image tag and set `REDIS_PASSWORD`, `VLM_LAYOUT_PARSER_PRIVATE_KEY`, and `VLM_OCR_PRIVATE_KEY`. Replace the sample database and storage credentials. Set `CORS_ORIGIN` and `STORAGE_PUBLIC_ENDPOINT` to the browser-facing URLs. The default host ports are 3101 for the frontend, 3100 for the loopback API, and 9100 for the loopback Silo API. The published frontend image must have been built with the browser-facing `NEXT_PUBLIC_API_URL`. Set `HF_TOKEN` if Hugging Face authentication is needed.
+
+```bash
+docker compose --env-file .env -f deploy/compose.prod.yml up -d --build
+docker compose --env-file .env -f deploy/compose.prod.yml ps
+```
+
+The worker starts after both model services pass their health checks and uses their internal Docker addresses. The first build downloads the PaddleOCR layout model. Surya downloads its base model and adapter on first startup and reuses the `surya_model_cache` volume on subsequent starts.
+
+### Source-build application stack
+
+The source-build stack accepts externally hosted model endpoints. Copy the root `.env.example` to `.env` and set the secrets and public Silo endpoint.
 
 ```bash
 docker compose --env-file .env -f docker-compose.prod.yml up --build
