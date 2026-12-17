@@ -35,6 +35,10 @@ docker compose --env-file .env -f deploy/compose.prod.yml ps
 
 The worker starts after both model services pass their health checks and uses their internal Docker addresses. The first build downloads the PaddleOCR layout model. Surya downloads its base model and adapter on first startup and reuses the `surya_model_cache` volume on subsequent starts.
 
+If Compose warns that part of a secret is an unset variable, single-quote the existing value in `.env` so Compose preserves literal dollar signs. Validate with `docker compose --env-file .env -f deploy/compose.prod.yml config --quiet`.
+
+For private GHCR images, run `docker login ghcr.io -u YOUR_GITHUB_USERNAME` and enter a classic GitHub personal access token with `read:packages` when prompted for a password. The account needs read access to both packages. If you run Compose with `sudo`, run the login with `sudo` too. If the pull still fails, verify package access and that `APP_VERSION` was published for both images.
+
 ### Source-build application stack
 
 The source-build stack accepts externally hosted model endpoints. Copy the root `.env.example` to `.env` and set the secrets and public Silo endpoint.

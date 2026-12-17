@@ -94,7 +94,10 @@ services:
 
 
   backend:
-    image: "ghcr.io/fyp-low-resource-ocr/sripage-backend:${APP_VERSION:?set APP_VERSION}"
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    image: sripage-backend:local
     restart: unless-stopped
     init: true
 
@@ -177,7 +180,8 @@ services:
       - internal
 
   worker:
-    image: "ghcr.io/fyp-low-resource-ocr/sripage-backend:${APP_VERSION:?set APP_VERSION}"
+    image: sripage-backend:local
+    pull_policy: never
     restart: unless-stopped
     init: true
     command: ["node", "dist/worker-main"]
@@ -200,7 +204,10 @@ services:
       - internal
 
   frontend:
-    image: "ghcr.io/fyp-low-resource-ocr/sripage-frontend:${APP_VERSION:?set APP_VERSION}"
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+    image: sripage-frontend:local
     restart: unless-stopped
     init: true
 
@@ -230,3 +237,4 @@ networks:
 
   internal:
     driver: bridge
+
