@@ -1,8 +1,14 @@
 # SriPage
 
-SriPage is a local-first PDF parsing demo. The browser uploads PDFs directly to MinIO, the API records a job in PostgreSQL and queues it in Redis/BullMQ, and a separate worker runs the selected parser.
+SriPage is a local-first PDF parsing demo. The browser uploads PDFs directly to Silo, the API records a job in PostgreSQL and queues it in Redis/BullMQ, and a separate worker runs the selected parser.
 
-See [DEVELOPMENT.md](./DEVELOPMENT.md) for the complete developer runbook, API-only workflow, MinIO and Redis inspection commands, database queries, troubleshooting, and parser extension guide.
+See [DEVELOPMENT.md](./DEVELOPMENT.md) for the complete developer runbook, API-only workflow, Silo and Redis inspection commands, database queries, troubleshooting, and parser extension guide.
+
+See the [standalone PaddleOCR layout parser](./services/layout-parsers/paddleocr/README.md) to run PP-DocLayoutV2 and capture its inference output. Each layout parser has its own directory under `services/layout-parsers/`. See the [Sinhala handwriting OCR service](./services/ocr-models/llama32-vision/README.md) to transcribe the detected regions with the Llama 3.2 Vision adapter.
+
+For VLM jobs, set `VLM_LAYOUT_PARSER_MODEL=PP-DocLayoutV2`, `VLM_LAYOUT_PARSER_URL` to the service's full `/v1/layout` URL, and `VLM_LAYOUT_PARSER_PRIVATE_KEY` to its bearer key. Use `backend/.env` for a local worker or the deployment `.env` for the containerized worker. Use a URL reachable from the worker. A native worker needs Poppler’s `pdfinfo` and `pdftoppm` on its PATH. The native API also needs `pdftoppm` for VLM page previews. The backend image includes both tools.
+
+The worker renders PDFs in page order and sends JPEG and PNG uploads directly as single pages. It saves annotations under `fields.layout` in the result JSON. OCR is a later step, so PaddleOCR layout annotations have empty text.
 
 ## Development
 
@@ -14,10 +20,15 @@ See [DEVELOPMENT.md](./DEVELOPMENT.md) for the complete developer runbook, API-o
 
 ## Production
 
-Copy the root `.env.example` to `.env`, set the secrets and public MinIO endpoint, then run:
+Push to `main` to publish `sripage-frontend` and `sripage-backend` to the Docker Hub namespace configured in the GitHub secrets. Make both Docker Hub repositories public for anonymous pulls. Each image is published for Linux AMD64 and ARM64 with `latest` and full commit SHA tags. The worker runs from the backend image.
+
+Copy [docker-compose.prod.yml](./docker-compose.prod.yml) as `compose.yaml` and copy [.env.example](./.env.example) to the same directory on the server. Copy the example to `.env` and fill in the Docker Hub namespace, bind address, browser-facing URLs, and credentials. Keep the frontend origin and S3 endpoint on HTTPS for public deployments. A TLS proxy must preserve the S3 request host, path, and query for presigned URLs. For a private HTTP deployment, set `SESSION_COOKIE_SECURE=false`.
 
 ```bash
-docker compose --env-file .env -f docker-compose.prod.yml up --build
+docker compose pull
+docker compose up -d
 ```
 
-The frontend dashboard is available on port 3001, the API on port 3000, the interactive API documentation is available at http://localhost:3000/docs, and the BullMQ queue dashboard is available at http://localhost:3000/admin/queues. The raw OpenAPI document is available at http://localhost:3000/docs-json. Set `SWAGGER_PATH` to change the documentation path. Add a parser by implementing `PdfParser` in `backend/src/parsers` and registering it in `ParserService`.
+Open `FRONTEND_ORIGIN` and check `docker compose ps`. Only the frontend and Silo's S3 API have host ports. Set `APP_VERSION` to a full commit SHA to deploy a specific release. Set the worker's layout URL and bearer key to enable VLM jobs.
+
+For an existing deployment, keep its Compose project name and set the volume overrides to its current Docker volume names before switching manifests. Keep the existing bucket and credentials. For buckets with an existing Silo CORS policy, include the configured frontend origin and allow browser uploads via `PUT`. [Silo CORS documentation](https://silo.pigsty.io/reference/minio-mc/mc-cors/)

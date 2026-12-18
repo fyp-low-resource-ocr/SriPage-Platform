@@ -3,7 +3,10 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Param,
+  ParseIntPipe,
+  ParseUUIDPipe,
   Post,
   Req,
   Res,
@@ -72,11 +75,28 @@ export class JobsController {
   @ApiResponse({ status: 200, type: Job })
   @ApiResponse({ status: 404, description: 'Job not found.' })
   get(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    return this.jobs.get(id, this.sessions.getOwnerHash(req, res));
+    return this.jobs.getDetails(id, this.sessions.getOwnerHash(req, res));
+  }
+
+  @Get('jobs/:id/pages/:page')
+  @Header('Cache-Control', 'private, no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
+  @ApiOperation({ summary: 'Preview an uploaded page with VLM layout output' })
+  pagePreview(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('page', ParseIntPipe) page: number,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.jobs.getPagePreview(
+      id,
+      this.sessions.getOwnerHash(req, res),
+      page,
+    );
   }
 
   @Delete('jobs/:id')

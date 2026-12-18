@@ -7,6 +7,7 @@ COPY . .
 RUN pnpm build
 FROM node:22-alpine
 RUN corepack enable
+RUN apk add --no-cache poppler-utils
 WORKDIR /app
 COPY --from=build /app/package.json /app/pnpm-lock.yaml ./
 RUN pnpm install --prod --frozen-lockfile

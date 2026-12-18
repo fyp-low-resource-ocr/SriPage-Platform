@@ -1,5 +1,9 @@
 import { Module } from '@nestjs/common';
-import { StorageService } from './storage.service';
+import { OBJECT_STORAGE } from './object-storage';
+import { S3ObjectStorage } from './s3-object-storage';
 
-@Module({ providers: [StorageService], exports: [StorageService] })
+@Module({
+  providers: [{ provide: OBJECT_STORAGE, useClass: S3ObjectStorage }],
+  exports: [OBJECT_STORAGE],
+})
 export class StorageModule {}

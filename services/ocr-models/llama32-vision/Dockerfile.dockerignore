@@ -1,0 +1,5 @@
+**
+!ocr-models/llama32-vision/app.py
+!ocr-models/llama32-vision/model.py
+!ocr-models/llama32-vision/requirements.txt
+!layout-parsers/paddleocr/layout_schema.py

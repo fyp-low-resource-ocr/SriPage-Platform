@@ -9,9 +9,11 @@ import { PARSE_QUEUE_TOKEN } from './queue/queue.module';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
-  const corsOrigin = process.env.CORS_ORIGIN?.split(',');
+  const corsOrigin = process.env.CORS_ORIGIN?.split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
   app.enableCors({
-    origin: corsOrigin?.length ? corsOrigin : true,
+    origin: corsOrigin?.length ? corsOrigin : false,
     credentials: true,
   });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
@@ -42,6 +44,7 @@ async function bootstrap() {
     app.use(bullBoardPath, serverAdapter.getRouter());
   }
 
+  app.enableShutdownHooks();
   await app.listen(process.env.PORT ?? 3000);
 }
 void bootstrap();

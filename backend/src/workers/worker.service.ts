@@ -1,13 +1,20 @@
-import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { hostname } from 'node:os';
+import {
+  Inject,
+  Injectable,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Job as QueueJob, Worker } from 'bullmq';
 import { Repository } from 'typeorm';
 import { JobsService } from '../jobs/jobs.service';
-import { Job } from '../jobs/job.entity';
+import { Job, type JobPipeline } from '../jobs/job.entity';
 import { PARSE_QUEUE } from '../queue/queue.module';
 import { ParserService } from '../parsers/parser.service';
-import { StorageService } from '../storage/storage.service';
+import { ParserStepError } from '../parsers/parser-step.error';
+import { OBJECT_STORAGE, type ObjectStorage } from '../storage/object-storage';
 
 @Injectable()
 export class WorkerService implements OnModuleInit, OnModuleDestroy {
@@ -17,7 +24,7 @@ export class WorkerService implements OnModuleInit, OnModuleDestroy {
     @InjectRepository(Job) private readonly repo: Repository<Job>,
     private readonly jobs: JobsService,
     private readonly parsers: ParserService,
-    private readonly storage: StorageService,
+    @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
   ) {}
   onModuleInit() {
     if (this.config.get('WORKER_ENABLED', 'false') !== 'true') return;
@@ -25,6 +32,7 @@ export class WorkerService implements OnModuleInit, OnModuleDestroy {
       PARSE_QUEUE,
       async (queueJob) => this.process(queueJob),
       {
+        name: hostname(),
         connection: { url: this.config.getOrThrow('REDIS_URL') },
         concurrency: Number(this.config.get('WORKER_CONCURRENCY', 1)),
       },
@@ -32,15 +40,17 @@ export class WorkerService implements OnModuleInit, OnModuleDestroy {
   }
   private async process(queueJob: QueueJob<{ jobId: string }>) {
     const job = await this.jobs.get(queueJob.data.jobId);
+    const started = { parseStartedAt: new Date().toISOString() };
     const claimed = await this.repo.update(
       { id: job.id, status: 'queued' },
       {
         status: 'processing',
         queuePosition: null,
+        pipeline: started,
       },
     );
     if (!claimed.affected) return;
-    await this.jobs.refreshPositions();
+    let pipeline: JobPipeline = started;
     try {
       const output = await this.parsers.parse(job.method, job.runtime, {
         jobId: job.id,
@@ -48,6 +58,13 @@ export class WorkerService implements OnModuleInit, OnModuleDestroy {
         inputObjectKey: job.inputObjectKey,
         mimeType: job.mimeType,
       });
+      const saving: JobPipeline = {
+        ...pipeline,
+        saveStartedAt: new Date().toISOString(),
+        parsedOutput: output,
+      };
+      await this.jobs.update(job.id, { pipeline: saving });
+      pipeline = saving;
       const resultObjectKey = `results/${job.id}.json`;
       await this.storage.putJson(resultObjectKey, output);
       await this.jobs.update(job.id, {
@@ -55,12 +72,26 @@ export class WorkerService implements OnModuleInit, OnModuleDestroy {
         result: output,
         resultObjectKey,
         queuePosition: null,
+        pipeline: {
+          parseStartedAt: pipeline.parseStartedAt,
+          saveStartedAt: pipeline.saveStartedAt,
+          finishedAt: new Date().toISOString(),
+        },
       });
     } catch (error) {
       await this.jobs.update(job.id, {
         status: 'failed',
-        error: error instanceof Error ? error.message : 'Parsing failed',
+        error: pipeline.saveStartedAt
+          ? 'The parsed JSON could not be saved.'
+          : error instanceof ParserStepError
+            ? error.message
+            : 'The document could not be parsed.',
         queuePosition: null,
+        pipeline: {
+          ...pipeline,
+          failedStage: pipeline.saveStartedAt ? 'save' : 'parse',
+          finishedAt: new Date().toISOString(),
+        },
       });
       throw error;
     } finally {

@@ -6,12 +6,18 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 import { ApiProperty } from '@nestjs/swagger';
+import type { ParserOutput } from '../parsers/parser.types';
 export type JobStatus =
-  | 'queued'
-  | 'processing'
-  | 'completed'
-  | 'failed'
-  | 'cancelled';
+  'queued' | 'processing' | 'completed' | 'failed' | 'cancelled';
+
+export interface JobPipeline {
+  parseStartedAt?: string;
+  saveStartedAt?: string;
+  finishedAt?: string;
+  failedStage?: 'parse' | 'save';
+  parsedOutput?: ParserOutput;
+}
+
 @Entity('jobs')
 export class Job {
   @ApiProperty({ format: 'uuid' })
@@ -53,6 +59,19 @@ export class Job {
   @ApiProperty({ nullable: true, type: 'object', additionalProperties: true })
   @Column({ type: 'jsonb', nullable: true })
   result!: unknown;
+  @ApiProperty({
+    nullable: true,
+    type: 'object',
+    properties: {
+      parseStartedAt: { type: 'string', format: 'date-time' },
+      saveStartedAt: { type: 'string', format: 'date-time' },
+      finishedAt: { type: 'string', format: 'date-time' },
+      failedStage: { type: 'string', enum: ['parse', 'save'] },
+      parsedOutput: { type: 'object', additionalProperties: true },
+    },
+  })
+  @Column({ type: 'jsonb', nullable: true })
+  pipeline!: JobPipeline | null;
   @ApiProperty({ nullable: true })
   @Column({ type: 'text', nullable: true })
   error!: string | null;

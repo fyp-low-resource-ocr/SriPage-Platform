@@ -6,7 +6,7 @@ This document explains how the SriPage backend works as it exists in this reposi
 
 SriPage is a local-first document-parsing demo with two backend processes:
 
-1. **HTTP API** - a NestJS application that accepts requests, creates jobs, exposes job status, and creates temporary MinIO URLs.
+1. **HTTP API** - a NestJS application that accepts requests, creates jobs, exposes job status, and creates temporary Silo URLs.
 2. **Worker** - a separate NestJS application context that consumes BullMQ jobs and runs parsers.
 
 Three infrastructure services support them:
@@ -15,18 +15,18 @@ Three infrastructure services support them:
 | ---------- | ----------------------------------------- | -------------- |
 | PostgreSQL | Durable job records and JSON results      | API and worker |
 | Redis      | BullMQ queue state and messages           | API and worker |
-| MinIO      | Uploaded input PDFs and result JSON files | API and worker |
+| Silo      | Uploaded input PDFs and result JSON files | API and worker |
 
-The important design decision is that the browser does **not** upload the file through NestJS. The API gives the browser a temporary, signed MinIO URL; the browser uploads directly to MinIO; then the API records and queues a job.
+The important design decision is that the browser does **not** upload the file through NestJS. The API gives the browser a temporary, signed Silo URL; the browser uploads directly to Silo; then the API records and queues a job.
 
 The complete lifecycle is:
 
 ```text
 Browser
   │
-  ├─ POST /uploads/presign ───────────────► API ──► MinIO signed PUT URL
+  ├─ POST /uploads/presign ───────────────► API ──► Silo signed PUT URL
   │
-  ├─ PUT file to signed URL ──────────────► MinIO
+  ├─ PUT file to signed URL ──────────────► Silo
   │
   └─ POST /jobs ──────────────────────────► API
                                              │
@@ -37,7 +37,7 @@ Worker ◄──────── consumes queue message from Redis
   │
   ├─ mark job processing ─► PostgreSQL
   ├─ run selected parser
-  ├─ write result JSON ───► MinIO
+  ├─ write result JSON ───► Silo
   └─ mark completed/failed ► PostgreSQL
 
 Browser ── GET /jobs and GET /jobs/:id ───► API ──► PostgreSQL
@@ -65,7 +65,7 @@ backend/src/
 ├── jobs/                   job entity, DTOs, routes, and orchestration
 ├── queue/                  BullMQ queue definition
 ├── workers/                BullMQ consumer
-├── storage/                MinIO client and signed URLs
+├── storage/                Silo client and signed URLs
 └── parsers/                parser contract, registry, and demo parsers
 ```
 
@@ -140,7 +140,7 @@ The worker sets `WORKER_ENABLED=true` before creating the context. `WorkerServic
 ConfigModule.forRoot({ isGlobal: true })
 ```
 
-Nest loads environment variables and makes `ConfigService` globally injectable. Services use it for database, Redis, MinIO, and runtime settings.
+Nest loads environment variables and makes `ConfigService` globally injectable. Services use it for database, Redis, Silo, and runtime settings.
 
 ### PostgreSQL and TypeORM
 
@@ -171,8 +171,8 @@ The root module imports `StorageModule`, `QueueModule`, `ParserModule`, and `Job
 | `filename`        | Original client filename                                                       |
 | `mimeType`        | Client-provided MIME type                                                      |
 | `size`            | File size, stored as PostgreSQL`bigint`                                      |
-| `inputObjectKey`  | MinIO key such as`inputs/<uuid>-invoice.pdf`                                 |
-| `resultObjectKey` | MinIO result key such as`results/<job-id>.json`                              |
+| `inputObjectKey`  | Silo key such as`inputs/<uuid>-invoice.pdf`                                 |
+| `resultObjectKey` | Silo result key such as`results/<job-id>.json`                              |
 | `method`          | Parser method, currently`non-vlm` or `vlm`                                 |
 | `runtime`         | `cpu` or `gpu`; currently selected as the parser's first supported runtime |
 | `status`          | `queued`, `processing`, `completed`, or `failed`                       |
@@ -182,7 +182,7 @@ The root module imports `StorageModule`, `QueueModule`, `ParserModule`, and `Job
 | `createdAt`       | Automatically set creation timestamp                                           |
 | `updatedAt`       | Automatically updated timestamp                                                |
 
-There are deliberately two copies of a successful result: structured JSON in PostgreSQL (`result`) for the API/UI, and a JSON artifact in MinIO (`resultObjectKey`) for download.
+There are deliberately two copies of a successful result: structured JSON in PostgreSQL (`result`) for the API/UI, and a JSON artifact in Silo (`resultObjectKey`) for download.
 
 ## 7. DTO validation and the job API
 
@@ -202,7 +202,7 @@ There are deliberately two copies of a successful result: structured JSON in Pos
 - `inputObjectKey`: required string
 - `method`: optional string, defaulting to `non-vlm`
 
-The DTOs validate shape, not the complete upload workflow. In particular, the current code does not enforce a maximum size, restrict MIME types to PDF, or prove that `inputObjectKey` was generated by the API or that the object exists in MinIO.
+The DTOs validate shape, not the complete upload workflow. In particular, the current code does not enforce a maximum size, restrict MIME types to PDF, or prove that `inputObjectKey` was generated by the API or that the object exists in Silo.
 
 `backend/src/jobs/jobs.controller.ts` maps routes to `JobsService`:
 
@@ -232,38 +232,19 @@ The filename is sanitized to replace characters outside letters, numbers, dots, 
 ```json
 {
   "objectKey": "inputs/UUID-invoice.pdf",
-  "uploadUrl": "temporary-minio-put-url"
+  "uploadUrl": "temporary-s3-put-url"
 }
 ```
 
 The browser then performs a direct `PUT` to that URL. The API does not receive the file bytes.
 
-## 9. MinIO storage service
+## 9. Object storage
 
-`backend/src/storage/storage.service.ts` creates two MinIO clients.
+The API and worker inject the `ObjectStorage` interface through the `OBJECT_STORAGE` token. `StorageModule` binds it to `S3ObjectStorage`, which uses the S3 API supported by Silo. To use a different storage protocol, implement the interface and change the binding in `StorageModule`.
 
-### Internal client
+The adapter uses `STORAGE_ENDPOINT` to check or create the bucket at startup and write JSON results. The signing client uses `STORAGE_PUBLIC_ENDPOINT` because the browser must reach that URL directly. Both signed PUT and GET URLs expire after 15 minutes.
 
-`client` uses `MINIO_ENDPOINT` and is used by the backend process to:
-
-- create/check the bucket at startup;
-- write result JSON.
-
-In Docker, this is normally `minio:9000`, which is reachable from backend containers.
-
-### Presigning client
-
-`presignClient` uses `MINIO_PUBLIC_ENDPOINT` and is used to generate URLs that the browser can reach. In local development this is normally `localhost:9000`; the Docker service name `minio` would not be reachable from the host browser.
-
-### Lifecycle and methods
-
-`onModuleInit()` creates the configured bucket if it does not exist.
-
-- `presignUpload(objectKey)` creates a 15-minute signed PUT URL.
-- `putJson(objectKey, value)` serializes the value with two-space indentation and writes it as `application/json`.
-- `presignDownload(objectKey)` creates a 15-minute signed GET URL.
-
-The service stores objects under one bucket, usually `sripage`, with `inputs/` and `results/` prefixes.
+Objects use the configured bucket, which defaults to `sripage`, with `inputs/` and `results/` prefixes. For a pre-provisioned bucket, set `STORAGE_CREATE_BUCKET=false` to skip bucket discovery and creation at startup.
 
 ## 10. Job creation and queueing
 
@@ -317,7 +298,7 @@ new Worker(
 2. It updates status to `processing` and clears its queue position.
 3. It refreshes positions for the jobs still marked `queued`.
 4. It calls `ParserService.parse()` with metadata: job ID, filename, input object key, and MIME type.
-5. It writes the parser output to `results/<job-id>.json` in MinIO.
+5. It writes the parser output to `results/<job-id>.json` in Silo.
 6. It updates PostgreSQL to `completed`, storing both JSON result and result object key.
 7. If an exception occurs, it updates the job to `failed` with an error message and rethrows the error so BullMQ also records the queue failure.
 8. The `finally` block refreshes queue positions regardless of success or failure.
@@ -407,7 +388,7 @@ Nest automatically turns thrown HTTP exceptions into HTTP error responses. The m
 
 For parser errors, the worker stores a human-readable message in the database and rethrows the original error. BullMQ then marks its queue job as failed. The API's `GET /jobs/:id` still exposes the database status and error field.
 
-There is no custom global exception filter, structured logger, authentication guard, rate limiting, cancellation endpoint, retry policy in application code, or cleanup process for orphaned MinIO inputs.
+There is no custom global exception filter, structured logger, authentication guard, rate limiting, cancellation endpoint, retry policy in application code, or cleanup process for orphaned Silo inputs.
 
 ## 16. Environment variables
 
@@ -424,23 +405,24 @@ The important settings are:
 | `WORKER_CONCURRENCY`             | Jobs per worker process                         | `1`                                                |
 | `BULL_BOARD_ENABLED`             | Enable queue dashboard                          | `true`                                             |
 | `BULL_BOARD_PATH`                | Queue dashboard path                            | `/admin/queues`                                    |
-| `MINIO_ENDPOINT`/`PORT`        | Backend-reachable MinIO address                 | `localhost:9000` locally, `minio:9000` in Docker |
-| `MINIO_PUBLIC_ENDPOINT`/`PORT` | Browser-reachable MinIO address for signed URLs | `localhost:9000`                                   |
-| `MINIO_ACCESS_KEY`               | MinIO access key                                | development value in`.env.example`                 |
-| `MINIO_SECRET_KEY`               | MinIO secret key                                | development value in`.env.example`                 |
-| `MINIO_BUCKET`                   | Object bucket                                   | `sripage`                                          |
-
-The internal and public MinIO endpoints are separate on purpose. This is one of the most important container/browser networking details in the project.
+| `STORAGE_ENDPOINT` | S3 URL reachable from the backend | `http://localhost:9000` locally, `http://silo:9000` in Compose |
+| `STORAGE_PUBLIC_ENDPOINT` | S3 URL reachable from the browser | Defaults to `STORAGE_ENDPOINT` |
+| `STORAGE_ACCESS_KEY` | S3 access key | Development value in `backend/.env.example` |
+| `STORAGE_SECRET_KEY` | S3 secret key | Development value in `backend/.env.example` |
+| `STORAGE_BUCKET` | Object bucket | `sripage` |
+| `STORAGE_REGION` | S3 signing and bucket region | `us-east-1` |
+| `STORAGE_FORCE_PATH_STYLE` | Use path-style bucket addresses | `true` |
+| `STORAGE_CREATE_BUCKET` | Check and create the bucket on startup | `true` |
 
 ## 17. Docker deployment model
 
-`docker-compose.dev.yml` runs only PostgreSQL, Redis, and MinIO. Developers run the API, worker, and frontend from their package directories.
+`docker-compose.dev.yml` runs only PostgreSQL, Redis, and Silo. Developers run the API, worker, and frontend from their package directories.
 
-`docker-compose.prod.yml` runs five services:
+`docker-compose.prod.yml` runs six services:
 
 - `postgres`
 - `redis`
-- `minio`
+- `silo`
 - `backend`, executing `node dist/main`
 - `worker`, executing `node dist/worker-main`
 - `frontend`, serving the Next.js app
@@ -460,7 +442,7 @@ The project uses Jest with `ts-jest`.
 - `parser.service.spec.ts` verifies the two registered methods and rejects an unknown method.
 - `test/app.e2e-spec.ts` boots `AppModule` and verifies `GET /`.
 
-The current tests do not cover database persistence, MinIO, Redis, queueing, worker success/failure, DTO validation, or the upload-to-result lifecycle.
+The current tests do not cover database persistence, Silo, Redis, queueing, worker success/failure, DTO validation, or the upload-to-result lifecycle.
 
 TypeScript is configured for modern Node:
 
@@ -475,13 +457,13 @@ TypeScript is configured for modern Node:
 Assume a user selects `invoice.pdf` in the frontend.
 
 1. Frontend sends metadata to `POST /uploads/presign`.
-2. API sanitizes the filename and asks MinIO for a signed PUT URL valid for 900 seconds.
-3. Frontend uploads bytes directly to MinIO.
+2. API sanitizes the filename and asks Silo for a signed PUT URL valid for 900 seconds.
+3. Frontend uploads bytes directly to Silo.
 4. Frontend sends the returned object key to `POST /jobs` with method `non-vlm`.
 5. API resolves `DummyNonVlmParser`, selects `cpu`, saves a queued row, and adds `{ jobId }` to BullMQ.
 6. Worker receives `parse-pdf`, loads the row, and marks it processing.
 7. Dummy parser waits 10 seconds and returns demo JSON; it does not open the uploaded object.
-8. Worker writes `results/<job-id>.json` to MinIO and stores the same object in PostgreSQL JSONB.
+8. Worker writes `results/<job-id>.json` to Silo and stores the same object in PostgreSQL JSONB.
 9. Worker marks the row completed.
 10. Frontend polling sees `completed`, displays the JSON, and can request a signed download URL.
 
@@ -510,7 +492,7 @@ For future changes, use this sequence:
 4. Inspect the `Job` entity to understand persisted state.
 5. Follow queue creation in `queue.module.ts` and consumption in `worker.service.ts`.
 6. Follow parser selection through `ParserService` and the `PdfParser` interface.
-7. Inspect `StorageService` whenever a change crosses the browser/backend/MinIO network boundary.
+7. Inspect `S3ObjectStorage` whenever a change crosses the browser/backend/Silo network boundary.
 8. Update tests and run the full upload-to-completion flow when changing orchestration.
 
 That path mirrors the actual runtime and makes it easier to distinguish HTTP concerns, durable state, asynchronous execution, parsing logic, and object storage.
