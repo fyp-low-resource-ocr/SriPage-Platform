@@ -49,3 +49,4 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+!/services/ocr-models/surya-ocr2/.env.prod.example
