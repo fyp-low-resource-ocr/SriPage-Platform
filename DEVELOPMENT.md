@@ -422,37 +422,7 @@ The frontend currently displays only `vlm`; update the selector or load `GET /me
 
 ## 11. Production deployment
 
-Copy the root example file:
-
-```bash
-cp .env.example .env
-```
-
-Set at least:
-
-- `POSTGRES_PASSWORD`
-- `STORAGE_ACCESS_KEY`
-- `STORAGE_SECRET_KEY`
-- `STORAGE_PUBLIC_ENDPOINT`
-- `NEXT_PUBLIC_API_URL`
-- `CORS_ORIGIN`
-
-`STORAGE_PUBLIC_ENDPOINT` must be a browser-reachable URL including its scheme and any nonstandard port. Compose uses `http://silo:9000` internally. For remote deployments behind a reverse proxy, use the external HTTPS URL and preserve its host when forwarding signed requests.
-
-Start the stack:
-
-```bash
-docker compose --env-file .env -f docker-compose.prod.yml up --build
-```
-
-Inspect services:
-
-```bash
-docker compose -f docker-compose.prod.yml ps
-docker compose -f docker-compose.prod.yml logs -f backend
-docker compose -f docker-compose.prod.yml logs -f worker
-docker compose -f docker-compose.prod.yml logs -f frontend
-```
+See the [production deployment instructions](./README.md#production) for the standalone Compose stack.
 
 ## 12. Troubleshooting
 
@@ -496,10 +466,10 @@ The dummy parser intentionally waits ten seconds. Check the worker process and S
 Check `frontend/.env.local`:
 
 ```
-NEXT_PUBLIC_API_URL=http://localhost:3000
+API_INTERNAL_URL=http://localhost:3000
 ```
 
-Check that backend `CORS_ORIGIN` contains the frontend origin, normally `http://localhost:3001`.
+The Next.js server forwards browser requests to that address. Restart Next.js after editing its environment file.
 
 ## 13. Verification commands
 
@@ -514,5 +484,6 @@ pnpm build --webpack
 
 cd ..
 docker compose --env-file .env.example -f docker-compose.dev.yml config -q
-docker compose --env-file .env.example -f docker-compose.prod.yml config -q
+# Run from the deployment directory with a configured .env.
+docker compose config -q
 ```

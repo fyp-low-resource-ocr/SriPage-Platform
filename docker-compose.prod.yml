@@ -1,59 +1,143 @@
+name: sripage-platform
+
+x-backend: &backend
+  image: "docker.io/${DOCKERHUB_USERNAME:?set DOCKERHUB_USERNAME}/sripage-backend:${APP_VERSION:-latest}"
+  restart: unless-stopped
+  init: true
+  stop_grace_period: 30s
+  environment: &backend-env
+    NODE_ENV: production
+    DATABASE_URL: "postgres://${POSTGRES_USER:-sripage}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-sripage}"
+    REDIS_URL: "redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@redis:6379"
+    DB_SYNCHRONIZE: "${DB_SYNCHRONIZE:-true}"
+    STORAGE_ENDPOINT: http://silo:9000
+    STORAGE_PUBLIC_ENDPOINT: "${STORAGE_PUBLIC_ENDPOINT:?set STORAGE_PUBLIC_ENDPOINT}"
+    STORAGE_BUCKET: "${STORAGE_BUCKET:-sripage}"
+    STORAGE_ACCESS_KEY: "${STORAGE_ACCESS_KEY:?set STORAGE_ACCESS_KEY}"
+    STORAGE_SECRET_KEY: "${STORAGE_SECRET_KEY:?set STORAGE_SECRET_KEY}"
+
 services:
   postgres:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_DB: "${POSTGRES_DB:-sripage}"
       POSTGRES_USER: "${POSTGRES_USER:-sripage}"
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}"
-    volumes: ["pg_prod:/var/lib/postgresql/data"]
-    healthcheck: { test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"], interval: 5s, timeout: 5s, retries: 10 }
+    volumes:
+      - pg_prod:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [data]
+
   redis:
     image: redis:7-alpine
-    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 5s, timeout: 5s, retries: 10 }
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: "${REDIS_PASSWORD:?set REDIS_PASSWORD}"
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD}"]
+    volumes:
+      - redis_prod:/data
+    healthcheck:
+      test: ["CMD-SHELL", 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -qx PONG']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [data]
+
   silo:
     image: docker.io/pgsty/silo:RELEASE.2026-12-07T07-00-00Z
-    command: server /data --console-address ":9001"
+    restart: unless-stopped
+    command: ["server", "/data"]
     environment:
       MINIO_ROOT_USER: "${STORAGE_ACCESS_KEY:?set STORAGE_ACCESS_KEY}"
       MINIO_ROOT_PASSWORD: "${STORAGE_SECRET_KEY:?set STORAGE_SECRET_KEY}"
-    ports: ["127.0.0.1:${SILO_HOST_PORT:-9000}:9000"]
-    volumes: ["minio_prod:/data"]
-    healthcheck: { test: ["CMD", "silo", "healthcheck", "ready"], interval: 5s, timeout: 5s, retries: 10 }
+      MINIO_BROWSER: "off"
+      MINIO_API_CORS_ALLOW_ORIGIN: "${FRONTEND_ORIGIN:?set FRONTEND_ORIGIN}"
+    ports:
+      - "${PUBLIC_BIND_ADDRESS:?set PUBLIC_BIND_ADDRESS}:${SILO_HOST_PORT:-9000}:9000"
+    volumes:
+      - minio_prod:/data
+    healthcheck:
+      test: ["CMD", "silo", "healthcheck", "ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [storage, public]
+
   backend:
-    build: ./backend
-    ports: ["3000:3000"]
+    <<: *backend
     environment:
-      DATABASE_URL: "postgres://${POSTGRES_USER:-sripage}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-sripage}"
-      REDIS_URL: "redis://redis:6379"
-      STORAGE_ENDPOINT: http://silo:9000
-      STORAGE_PUBLIC_ENDPOINT: "${STORAGE_PUBLIC_ENDPOINT:-http://localhost:9000}"
-      STORAGE_BUCKET: "${STORAGE_BUCKET:-sripage}"
-      STORAGE_ACCESS_KEY: "${STORAGE_ACCESS_KEY:?set STORAGE_ACCESS_KEY}"
-      STORAGE_SECRET_KEY: "${STORAGE_SECRET_KEY:?set STORAGE_SECRET_KEY}"
-      CORS_ORIGIN: "${CORS_ORIGIN:-http://localhost:3001}"
-    depends_on: { postgres: { condition: service_healthy }, redis: { condition: service_healthy }, silo: { condition: service_healthy } }
+      <<: *backend-env
+      CORS_ORIGIN: "${FRONTEND_ORIGIN:?set FRONTEND_ORIGIN}"
+      SESSION_COOKIE_SECURE: "${SESSION_COOKIE_SECURE:-true}"
+      BULL_BOARD_ENABLED: "false"
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      silo: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/methods').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [web, data, storage]
+
   worker:
-    build: ./backend
-    command: node dist/worker-main
+    <<: *backend
+    command: ["node", "dist/worker-main"]
     environment:
-      WORKER_ENABLED: "true"
+      <<: *backend-env
+      WORKER_CONCURRENCY: "${WORKER_CONCURRENCY:-1}"
       VLM_LAYOUT_PARSER_MODEL: "${VLM_LAYOUT_PARSER_MODEL:-PP-DocLayoutV2}"
       VLM_LAYOUT_PARSER_URL: "${VLM_LAYOUT_PARSER_URL:-}"
       VLM_LAYOUT_PARSER_PRIVATE_KEY: "${VLM_LAYOUT_PARSER_PRIVATE_KEY:-}"
       VLM_OCR_URL: "${VLM_OCR_URL:-}"
       VLM_OCR_PRIVATE_KEY: "${VLM_OCR_PRIVATE_KEY:-}"
-      DATABASE_URL: "postgres://${POSTGRES_USER:-sripage}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-sripage}"
-      REDIS_URL: "redis://redis:6379"
-      STORAGE_ENDPOINT: http://silo:9000
-      STORAGE_PUBLIC_ENDPOINT: "${STORAGE_PUBLIC_ENDPOINT:-http://localhost:9000}"
-      STORAGE_BUCKET: "${STORAGE_BUCKET:-sripage}"
-      STORAGE_ACCESS_KEY: "${STORAGE_ACCESS_KEY:?set STORAGE_ACCESS_KEY}"
-      STORAGE_SECRET_KEY: "${STORAGE_SECRET_KEY:?set STORAGE_SECRET_KEY}"
-    depends_on: { backend: { condition: service_started }, silo: { condition: service_healthy } }
+    depends_on:
+      backend: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "node", "dist/workers/worker-health.js"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    networks: [data, storage, worker-egress]
+
   frontend:
-    build: ./frontend
-    ports: ["3001:3000"]
+    image: "docker.io/${DOCKERHUB_USERNAME:?set DOCKERHUB_USERNAME}/sripage-frontend:${APP_VERSION:-latest}"
+    restart: unless-stopped
+    init: true
     environment:
-      NEXT_PUBLIC_API_URL: "${NEXT_PUBLIC_API_URL:-http://localhost:3000}"
-    depends_on: [backend]
-volumes: { pg_prod: {}, minio_prod: {} }
+      API_INTERNAL_URL: http://backend:3000
+    ports:
+      - "${PUBLIC_BIND_ADDRESS:?set PUBLIC_BIND_ADDRESS}:${FRONTEND_HOST_PORT:-3001}:3000"
+    depends_on:
+      backend: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [web, public]
+
+volumes:
+  pg_prod:
+    name: "${POSTGRES_VOLUME:-${COMPOSE_PROJECT_NAME}_pg_prod}"
+  redis_prod:
+    name: "${REDIS_VOLUME:-${COMPOSE_PROJECT_NAME}_redis_prod}"
+  minio_prod:
+    name: "${SILO_VOLUME:-${COMPOSE_PROJECT_NAME}_minio_prod}"
+
+networks:
+  web:
+    internal: true
+  data:
+    internal: true
+  storage:
+    internal: true
+  public: {}
+  worker-egress: {}

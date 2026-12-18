@@ -1,3 +1,4 @@
+import { hostname } from 'node:os';
 import {
   Inject,
   Injectable,
@@ -31,6 +32,7 @@ export class WorkerService implements OnModuleInit, OnModuleDestroy {
       PARSE_QUEUE,
       async (queueJob) => this.process(queueJob),
       {
+        name: hostname(),
         connection: { url: this.config.getOrThrow('REDIS_URL') },
         concurrency: Number(this.config.get('WORKER_CONCURRENCY', 1)),
       },

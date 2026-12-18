@@ -10,7 +10,7 @@ import {
 } from "../../pipeline-inspector";
 import { SampleDocument } from "./result-screen";
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000";
+const API = "/api";
 
 export default function TaskPage() {
   const { id } = useParams<{ id: string }>();

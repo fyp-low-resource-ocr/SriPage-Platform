@@ -418,7 +418,7 @@ The important settings are:
 
 `docker-compose.dev.yml` runs only PostgreSQL, Redis, and Silo. Developers run the API, worker, and frontend from their package directories.
 
-`docker-compose.prod.yml` runs five services:
+`docker-compose.prod.yml` runs six services:
 
 - `postgres`
 - `redis`

@@ -13,7 +13,7 @@ import { useRouter } from "next/navigation";
 import { Icon } from "./header";
 import { isActiveJob, type Job } from "./pipeline-inspector";
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000";
+const API = "/api";
 const ACCEPT =
   ".pdf,.csv,.xlsx,.json,application/pdf,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/json";
 const VLM_ACCEPT = ".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg";
