@@ -38,6 +38,7 @@ yarn-error.log*
 !/frontend/.env.example
 !/deploy/*/.env.example
 !/worker/.env.example
+!/services/layout-parsers/paddleocr/.env.prod.example
 !/services/ocr-models/llama32-vision/.env.example
 /services/ocr-models/llama32-vision/artifacts/
 
