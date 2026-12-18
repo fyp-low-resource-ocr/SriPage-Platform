@@ -12,7 +12,14 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        service: [frontend, backend]
+        include:
+          - service: frontend
+            context: ./frontend
+          - service: backend
+            context: ./backend
+          - service: paddleocr
+            context: ./services/layout-parsers/paddleocr
+            target: cpu
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
@@ -24,7 +31,8 @@ jobs:
       - name: Build and publish ${{ matrix.service }}
         uses: docker/build-push-action@v6
         with:
-          context: ./${{ matrix.service }}
+          context: ${{ matrix.context }}
+          target: ${{ matrix.target }}
           platforms: linux/amd64,linux/arm64
           push: true
           tags: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/sripage-${{ matrix.service }}:${{ github.sha }}
@@ -52,7 +60,7 @@ jobs:
           if [[ "$main_sha" != "$GITHUB_SHA" ]]; then
             exit 0
           fi
-          for service in backend frontend; do
+          for service in backend frontend paddleocr; do
             image="docker.io/$DOCKERHUB_USERNAME/sripage-$service"
             docker buildx imagetools create --tag "$image:latest" "$image:$GITHUB_SHA"
           done
