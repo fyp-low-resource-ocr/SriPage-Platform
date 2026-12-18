@@ -1,0 +1,9 @@
+**
+!ocr-models/
+!ocr-models/surya-ocr2/
+!ocr-models/surya-ocr2/app.py
+!ocr-models/surya-ocr2/model.py
+!ocr-models/surya-ocr2/requirements.txt
+!layout-parsers/
+!layout-parsers/paddleocr/
+!layout-parsers/paddleocr/layout_schema.py

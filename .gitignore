@@ -40,6 +40,7 @@ yarn-error.log*
 !/worker/.env.example
 !/services/layout-parsers/paddleocr/.env.prod.example
 !/services/ocr-models/llama32-vision/.env.example
+!/services/ocr-models/surya-ocr2/.env.example
 /services/ocr-models/llama32-vision/artifacts/
 
 # vercel
@@ -48,3 +49,4 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+!/services/ocr-models/surya-ocr2/.env.prod.example
