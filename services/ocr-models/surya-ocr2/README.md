@@ -18,7 +18,7 @@ The Docker Hub workflow publishes the CUDA image `sripage-surya-ocr2` for Linux 
 
 The first startup downloads the base model and adapter from Hugging Face into a persistent volume. Wait for the model container to become healthy. Set `HF_TOKEN` if the model repositories require authentication.
 
-On the application EC2 instance, set `VLM_OCR_URL=http://MODEL_PRIVATE_IP:8002/v1/ocr` using the model instance's private address and configured host port. Set `VLM_OCR_PRIVATE_KEY` to the same value as `OCR_API_KEY`, then run `docker compose up -d worker`. Keep the layout parser configured. Use an HTTPS endpoint if requests travel outside the private network.
+On the application EC2 instance, set `VLM_OCR_MODEL=surya-ocr2` and `VLM_OCR_URL=http://MODEL_PRIVATE_IP:8002/v1/ocr` using the model instance's private address and configured host port. Set `VLM_OCR_PRIVATE_KEY` to the same value as `OCR_API_KEY`, then run `docker compose up -d worker`. Keep the layout parser configured. Use an HTTPS endpoint if requests travel outside the private network. New VLM jobs show the OCR model and region transcriptions in the task page's Layout and OCR panel.
 
 ## Build locally
 
@@ -42,6 +42,8 @@ docker compose \
 ```
 
 The first startup downloads the base model and adapter into the `model-cache` volume mounted at `/home/ocr/.cache/huggingface`. The service becomes healthy after model loading completes. It binds to `127.0.0.1:8002` by default; change `OCR_BIND_ADDRESS` or `OCR_PORT` in `.env` to override this.
+
+For a native worker, set the same `VLM_OCR_*` variables in `backend/.env` and use `VLM_OCR_URL=http://127.0.0.1:8002/v1/ocr` when both services run on the same host.
 
 ## API
 

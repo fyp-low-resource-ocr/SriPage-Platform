@@ -47,9 +47,10 @@ export class VlmParser implements PdfParser {
     }
     const ocrAddress = this.config.get<string>('VLM_OCR_URL')?.trim();
     const ocrKey = this.config.get<string>('VLM_OCR_PRIVATE_KEY');
+    const ocrModel = this.config.get<string>('VLM_OCR_MODEL')?.trim();
     const ocrUrl = ocrAddress ? URL.parse(ocrAddress) : null;
     if (
-      (ocrAddress || ocrKey) &&
+      (ocrAddress || ocrKey || ocrModel) &&
       (!ocrUrl ||
         !['http:', 'https:'].includes(ocrUrl.protocol) ||
         !ocrKey?.trim())
@@ -201,7 +202,11 @@ export class VlmParser implements PdfParser {
         );
       }
       if (!layout) throw new Error('No PDF pages were parsed');
-      return { method: this.method, pages, fields: { layout } };
+      return {
+        method: this.method,
+        pages,
+        fields: { layout, ...(ocrModel ? { ocrModel } : {}) },
+      };
     } catch (error) {
       if (error instanceof ParserStepError) throw error;
       const message =
