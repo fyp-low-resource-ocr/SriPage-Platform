@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { getVlmLayout, VlmLayout } from "./tasks/[id]/vlm-layout";
+import { getVlmResult, VlmLayout } from "./tasks/[id]/vlm-layout";
 
 export type Job = {
   id: string;
@@ -103,7 +103,7 @@ export function PipelineInspector({
   } = job.pipeline ?? {};
   const parserOutput = parsedOutput ?? job.result;
   const isVlm = job.method === "vlm";
-  const layout = isVlm ? getVlmLayout(parserOutput) : undefined;
+  const vlmResult = isVlm ? getVlmResult(parserOutput) : undefined;
   const document = {
     filename: job.filename,
     mimeType: job.mimeType,
@@ -134,7 +134,7 @@ export function PipelineInspector({
     },
     {
       id: "parse",
-      label: isVlm ? "Layout parser" : "Parse",
+      label: vlmResult?.ocrModel ? "Layout and OCR" : isVlm ? "Layout parser" : "Parse",
       status:
         failedStage === "parse"
           ? "failed"
@@ -184,7 +184,7 @@ export function PipelineInspector({
         stage.status === "failed" ||
         stage.status === "processing" ||
         stage.status === "queued",
-    )?.id ?? (layout ? "parse" : job.status === "completed" ? "save" : "queue");
+    )?.id ?? (vlmResult ? "parse" : job.status === "completed" ? "save" : "queue");
 
   return (
     <section className="pipeline-screen" aria-labelledby="pipeline-title">
@@ -254,7 +254,7 @@ export function PipelineInspector({
       <ol className="pipeline-stages">
         {stages.map((stage) => {
           const open = expanded[stage.id] ??
-            (stage.id === defaultStage || (stage.id === "parse" && !!layout));
+            (stage.id === defaultStage || (stage.id === "parse" && !!vlmResult));
           const panelId = `pipeline-${job.id}-${stage.id}`;
           const running =
             stage.status === "queued" || stage.status === "processing";
@@ -310,8 +310,8 @@ export function PipelineInspector({
                           </dd>
                         </div>
                       </dl>
-                      {stage.id === "parse" && layout && (
-                        <VlmLayout layout={layout} pagePreviewBase={pagePreviewBase} />
+                      {stage.id === "parse" && vlmResult && (
+                        <VlmLayout {...vlmResult} pagePreviewBase={pagePreviewBase} />
                       )}
                       <div className="pipeline-payloads">
                         {(

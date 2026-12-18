@@ -20,24 +20,27 @@ type Layout = {
   annotations: Region[];
 };
 
-export function getVlmLayout(output: unknown): Layout | undefined {
-  const layout = (output as { fields?: { layout?: Layout } } | null)?.fields
-    ?.layout;
+export function getVlmResult(output: unknown) {
+  const { layout, ocrModel } =
+    (output as { fields?: { layout?: Layout; ocrModel?: unknown } } | null)
+      ?.fields ?? {};
   if (
     layout?.metadata?.sourceRender &&
     Number.isSafeInteger(layout.metadata.pages) &&
     layout.metadata.pages > 0 &&
     Array.isArray(layout.annotations)
   ) {
-    return layout;
+    return { layout, ocrModel: typeof ocrModel === "string" ? ocrModel : undefined };
   }
 }
 
 export function VlmLayout({
   layout,
+  ocrModel,
   pagePreviewBase,
 }: {
   layout: Layout;
+  ocrModel?: string;
   pagePreviewBase: string;
 }) {
   const [page, setPage] = useState(1);
@@ -47,7 +50,9 @@ export function VlmLayout({
   const regions = layout.annotations
     .filter((region) => region.page === page)
     .sort((a, b) => a.readingOrder - b.readingOrder);
-  const selected = regions.find((region) => region.id === selectedId);
+  const selected =
+    regions.find((region) => region.id === selectedId) ??
+    (ocrModel ? regions.find((region) => region.text.trim()) ?? regions[0] : undefined);
   const dimensions =
     sourceRender.pagePixels?.[page - 1] ??
     (page === 1 ? sourceRender.page1Pixels : undefined);
@@ -59,10 +64,11 @@ export function VlmLayout({
   }
 
   return (
-    <section className="vlm-layout" aria-label="Detected layout">
+    <section className="vlm-layout" aria-labelledby="vlm-layout-title">
       <div className="vlm-layout-heading">
         <div>
-          <h4>Detected layout</h4>
+          <h4 id="vlm-layout-title">{ocrModel ? "Layout and OCR" : "Detected layout"}</h4>
+          {ocrModel && <p>OCR model {ocrModel}</p>}
           <p aria-live="polite">
             Page {page} of {pages} · {regions.length} detected{" "}
             {regions.length === 1 ? "region" : "regions"}
@@ -114,7 +120,7 @@ export function VlmLayout({
                   key={region.id}
                   className="vlm-region"
                   aria-label={`Region ${region.readingOrder} · ${region.label}`}
-                  aria-pressed={selectedId === region.id}
+                  aria-pressed={selected?.id === region.id}
                   onClick={() => setSelectedId(region.id)}
                   style={{
                     left: `${left / 10}%`,
@@ -137,7 +143,7 @@ export function VlmLayout({
                 <li key={region.id}>
                   <button
                     type="button"
-                    aria-pressed={selectedId === region.id}
+                    aria-pressed={selected?.id === region.id}
                     onClick={() => setSelectedId(region.id)}
                   >
                     <span>{region.readingOrder}</span> {region.label}
