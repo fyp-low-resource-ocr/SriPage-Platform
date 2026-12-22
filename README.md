@@ -12,11 +12,7 @@ The worker renders PDFs in page order and sends JPEG and PNG uploads directly as
 
 ## Development
 
-1. Start the dependencies with `docker compose -f docker-compose.dev.yml up -d`.
-2. Copy `backend/.env.example` to `backend/.env` and `frontend/.env.example` to `frontend/.env.local`.
-3. In `backend`, run `pnpm start:dev`.
-4. In another terminal, run `pnpm build && pnpm start:worker` with `WORKER_ENABLED=true` in the environment.
-5. In `frontend`, run `pnpm dev`.
+Follow [DEV.md](./DEV.md) to start PostgreSQL, Silo, Redis, and dummy model endpoints in Docker and run the frontend, backend, and worker in separate terminals.
 
 ## Production
 
