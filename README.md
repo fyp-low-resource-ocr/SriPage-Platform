@@ -12,11 +12,7 @@ The worker renders PDFs in page order and sends JPEG and PNG uploads directly as
 
 ## Development
 
-1. Start the dependencies with `docker compose -f docker-compose.dev.yml up -d`.
-2. Copy `backend/.env.example` to `backend/.env` and `frontend/.env.example` to `frontend/.env.local`.
-3. In `backend`, run `pnpm start:dev`.
-4. In another terminal, run `pnpm build && pnpm start:worker` with `WORKER_ENABLED=true` in the environment.
-5. In `frontend`, run `pnpm dev`.
+Follow [DEV.md](./DEV.md) to start PostgreSQL, Silo, Redis, and dummy model endpoints in Docker and run the frontend, backend, and worker in separate terminals.
 
 ## Production
 
@@ -32,3 +28,18 @@ docker compose up -d
 Open `FRONTEND_ORIGIN` and check `docker compose ps`. Only the frontend and Silo's S3 API have host ports. Set `APP_VERSION` to a full commit SHA to deploy a specific release. Set the worker's layout URL and bearer key to enable VLM jobs.
 
 For an existing deployment, keep its Compose project name and set the volume overrides to its current Docker volume names before switching manifests. Keep the existing bucket and credentials. For buckets with an existing Silo CORS policy, include the configured frontend origin and allow browser uploads via `PUT`. [Silo CORS documentation](https://silo.pigsty.io/reference/minio-mc/mc-cors/)
+
+## SriPage Document AI
+
+[docker-compose.full.yml](./docker-compose.full.yml) deploys the frontend, backend, worker, PostgreSQL, Redis, Silo, PaddleOCR PP-DocLayoutV2, and Surya OCR-2 on one host using the published Docker Hub images. Surya requires a Linux AMD64 host with an NVIDIA GPU, a CUDA 12.8-compatible driver, and NVIDIA Container Toolkit.
+
+Copy [.env.full.example](./.env.full.example) to `.env.full` and fill in the Docker Hub namespace, passwords, storage secret, and model API keys. The example uses loopback HTTP for access from the Docker host. For remote access, configure the published ports and browser-facing URLs for your deployment.
+
+```bash
+cp .env.full.example .env.full
+# Fill in .env.full before starting the stack.
+docker compose --env-file .env.full -f docker-compose.full.yml up -d
+docker compose --env-file .env.full -f docker-compose.full.yml ps
+```
+
+Open the configured `FRONTEND_ORIGIN`. The worker starts after both model services are healthy. Surya downloads the base model and adapter from Hugging Face on first startup and caches them in a named volume. Only the frontend and Silo S3 API publish host ports.

@@ -15,6 +15,7 @@ SriPage contains:
 | Redis | BullMQ queue state | localhost:6379 |
 | Silo | PDF inputs and JSON result artifacts | http://localhost:9000 |
 | Silo Console | Object browser | http://localhost:9001 |
+| Model stubs | Synthetic layout and OCR responses | http://127.0.0.1:8002 |
 
 The request lifecycle is:
 
@@ -31,20 +32,20 @@ Current parser:
 
 | Method | Runtime | Behavior |
 | --- | --- | --- |
-| `vlm` | CPU | Dummy parser waits 10 seconds and returns deterministic JSON |
+| `vlm` | CPU | Calls the layout and OCR endpoints. In development, the stubs return a fixed region and sample text for each page. |
 
 ## 2. Repository layout
 
 ```
 backend/src/jobs/       Job entity, DTOs, controller, and queue position logic
-backend/src/parsers/    Parser contract, registry, and dummy VLM parser
+backend/src/parsers/    Parser contract, registry, and VLM parser
 backend/src/queue/      BullMQ queue definition
 backend/src/storage/    Silo client and presigned URLs
 backend/src/workers/    BullMQ worker processor
 backend/src/main.ts     HTTP API entrypoint
 backend/src/worker-main.ts  Worker entrypoint
 frontend/app/page.tsx   Dashboard UI
-docker-compose.dev.yml  PostgreSQL, Redis, and Silo
+docker-compose.dev.yml  PostgreSQL, Redis, Silo, and model stubs
 docker-compose.prod.yml Full production stack
 ```
 
@@ -70,10 +71,9 @@ cd ../frontend && pnpm install
 
 ### 4.1 Start infrastructure
 
-From the repository root:
+Follow [DEV.md](./DEV.md) to install dependencies, set up local environment files, and start the Compose services and application processes. Check the Compose services from the repository root:
 
 ```bash
-docker compose -f docker-compose.dev.yml up -d
 docker compose -f docker-compose.dev.yml ps
 ```
 
@@ -87,49 +87,6 @@ Development credentials:
 | Silo username | `minio` |
 | Silo password | `miniosecret` |
 | Redis password | none |
-
-### 4.2 Configure and start the API
-
-Copy the example file:
-
-```bash
-cp backend/.env.example backend/.env
-```
-
-Load it into the current shell and start Nest:
-
-```bash
-set -a; source backend/.env; set +a
-cd backend
-pnpm start:dev
-```
-
-The API should be available at `http://localhost:3000`.
-
-### 4.3 Start the worker
-
-Use a second terminal:
-
-```bash
-set -a; source backend/.env; set +a
-cd backend
-pnpm build
-WORKER_ENABLED=true pnpm start:worker
-```
-
-Keep this process running. If it is stopped, new jobs remain queued.
-
-### 4.4 Start the frontend
-
-Use a third terminal:
-
-```bash
-cp frontend/.env.example frontend/.env.local
-cd frontend
-pnpm dev
-```
-
-Open `http://localhost:3001`.
 
 ## 5. Inspect Silo
 
@@ -413,7 +370,7 @@ Register it:
 
 ```ts
 private readonly parsers = new Map<string, PdfParser>([
-  ['vlm', new DummyVlmParser()],
+  ['vlm', vlmParser],
   ['text', new TextParser()],
 ]);
 ```
@@ -450,7 +407,7 @@ Verify that the `sripage` bucket exists and that the hostname in the presigned U
 
 ### Jobs stay queued
 
-Check that the worker is running with `WORKER_ENABLED=true`. Then inspect the job and queue:
+Check that the worker terminal is running. Then inspect the job and queue:
 
 ```bash
 curl -s "$API/jobs" | jq
@@ -459,7 +416,7 @@ docker compose -f docker-compose.dev.yml exec redis redis-cli --scan --pattern '
 
 ### A job stays processing
 
-The dummy parser intentionally waits ten seconds. Check the worker process and Silo connectivity. A result artifact should appear under `results/` after successful completion.
+Check the worker process, Silo connectivity, and the model stubs with `curl http://127.0.0.1:8002/health`. A result artifact should appear under `results/` after successful completion.
 
 ### Frontend cannot reach the API
 

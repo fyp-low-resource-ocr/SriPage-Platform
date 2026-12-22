@@ -16,4 +16,14 @@ services:
     ports: ["9000:9000", "9001:9001"]
     volumes: ["minio_dev:/data"]
     healthcheck: { test: ["CMD", "silo", "healthcheck", "ready"], interval: 5s, timeout: 5s, retries: 10 }
+  model-stubs:
+    image: python:3.11-alpine
+    command: ["python", "/app/server.py"]
+    ports: ["127.0.0.1:8002:8000"]
+    volumes: ["./services/dev-model-stubs/server.py:/app/server.py:ro"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 volumes: { pg_dev: {}, minio_dev: {} }
