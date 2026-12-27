@@ -235,6 +235,20 @@ export function PipelineInspector({
         </dl>
       </header>
 
+      {job.method === "vlm" &&
+        job.status === "processing" &&
+        parserOutput == null && (
+          <div className="vision-progress" role="status">
+            <div aria-hidden="true">
+              <i />
+              <i />
+              <i />
+              <i />
+              <i />
+            </div>
+            <p>Analyzing document layout…</p>
+          </div>
+        )}
       {active && stale && (
         <p className="pipeline-notice" role="status">
           Updates are temporarily unavailable. Showing the last received status.

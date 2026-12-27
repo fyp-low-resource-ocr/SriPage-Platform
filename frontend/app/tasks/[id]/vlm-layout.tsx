@@ -1,7 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+
+import { CopyButton, JsonOutput } from "./output-tools";
+import { ToolCalls, type ToolCall } from "./tool-calls";
+import { Icon } from "../../header";
 
 type Snapshot = { label: string; bbox: number[]; text: string };
-type Agentic = {
+export type Agentic = {
+  calls?: ToolCall[];
   model: string;
   regions: Record<
     string,
@@ -21,6 +26,10 @@ type Agentic = {
 
 type Region = {
   reviewRequired?: boolean;
+  fieldKey?: string | null;
+  language?: string | null;
+  notes?: string | null;
+  ocrConfidence?: number | null;
   id: string;
   page: number;
   readingOrder: number;
@@ -84,13 +93,31 @@ export function ResultViewer({
     document.addEventListener("keydown", close);
     return () => document.removeEventListener("keydown", close);
   }, [fullscreen]);
-  function download() {
+  const ordered = useMemo(
+    () =>
+      result?.layout.annotations
+        .slice()
+        .sort((a, b) => a.page - b.page || a.readingOrder - b.readingOrder) ??
+      [],
+    [result?.layout.annotations],
+  );
+  const transcript = useMemo(
+    () =>
+      ordered
+        .map((r) => r.text.trim())
+        .filter(Boolean)
+        .join("\n\n"),
+    [ordered],
+  );
+  function download(text = false) {
     const url = URL.createObjectURL(
-      new Blob([JSON.stringify(output, null, 2)], { type: "application/json" }),
+      new Blob([text ? transcript : JSON.stringify(output, null, 2)], {
+        type: text ? "text/plain;charset=utf-8" : "application/json",
+      }),
     );
     const link = document.createElement("a");
     link.href = url;
-    link.download = filename + ".json";
+    link.download = filename + (text ? ".txt" : ".json");
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -105,19 +132,38 @@ export function ResultViewer({
         <h2>Results</h2>
         {result && (
           <div className="modes">
-            {["Layout", "Text", "JSON"].map((name) => (
+            {[
+              "Layout",
+              ...(result.agentic ? ["Tool calls"] : []),
+              "Text",
+              "JSON",
+            ].map((name) => (
               <button
                 key={name}
                 aria-pressed={view === name}
                 onClick={() => setMode(name)}
               >
+                <Icon>
+                  {name === "Tool calls"
+                    ? "trending_up"
+                    : name === "Layout"
+                      ? "queue"
+                      : name === "Text"
+                        ? "description"
+                        : "data_object"}
+                </Icon>{" "}
                 {name}
+                {name === "Tool calls" && !!result.agentic?.calls?.length && (
+                  <small className="call-count">
+                    {result.agentic.calls.length}
+                  </small>
+                )}
               </button>
             ))}
           </div>
         )}
-        <button className="download" onClick={download}>
-          Download JSON
+        <button className="download" onClick={() => download()}>
+          <Icon>download</Icon> Download JSON
         </button>
         <button
           aria-label={fullscreen ? "Exit full screen" : "Full screen"}
@@ -151,31 +197,95 @@ export function ResultViewer({
           <VlmLayout {...result} pagePreviewBase={pagePreviewBase} />
         </div>
       )}
-      {view === "JSON" && (
-        <pre tabIndex={0} className="output">
-          {JSON.stringify(output, null, 2)}
-        </pre>
+      {view === "Tool calls" && result?.agentic && (
+        <ToolCalls audit={result.agentic} />
       )}
+      {view === "JSON" && <JsonOutput output={output} />}
       {view === "Text" && result && (
-        <article className="output" tabIndex={0}>
-          {result.layout.annotations.some((r) => r.text.trim())
-            ? result.layout.annotations
-                .slice()
-                .sort(
-                  (a, b) => a.page - b.page || a.readingOrder - b.readingOrder,
-                )
-                .map((region, index, all) => (
+        <>
+          {transcript && (
+            <div className="output-tools">
+              <span>{transcript.length.toLocaleString()} characters</span>
+              <CopyButton value={transcript} label="Copy text" />
+              <button onClick={() => download(true)}>Download TXT</button>
+            </div>
+          )}
+          <article className="output" tabIndex={0}>
+            {transcript
+              ? ordered.map((region, index) => (
                   <div key={region.id}>
-                    {all[index - 1]?.page !== region.page && (
+                    {ordered[index - 1]?.page !== region.page && (
                       <h3>Page {region.page}</h3>
                     )}
-                    {region.text.trim() && <p>{region.text}</p>}
+                    {region.text.trim() && (
+                      <p
+                        className={
+                          /heading|title/i.test(region.label)
+                            ? "reading-title"
+                            : undefined
+                        }
+                      >
+                        {region.text}
+                      </p>
+                    )}
                   </div>
                 ))
-            : "No text returned for this document."}
-        </article>
+              : "No text returned for this document."}
+          </article>
+        </>
       )}
     </section>
+  );
+}
+
+function tone(region: Region) {
+  if (region.reviewRequired) return "#b93842";
+  if (/title|heading/i.test(region.label)) return "#8450bc";
+  if (/table|cell/i.test(region.label)) return "#167865";
+  if (/figure|image|picture/i.test(region.label)) return "#a35b14";
+  return "#3268b7";
+}
+
+function RegionCrop({
+  image,
+  region,
+}: {
+  image: HTMLImageElement;
+  region: Region;
+}) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const [x, y, r, b] = region.bbox;
+    const w = image.naturalWidth / 1000,
+      h = image.naturalHeight / 1000;
+    const width = (r - x) * w,
+      height = (b - y) * h;
+    if (width <= 0 || height <= 0) return;
+    const scale = Math.min(1, 1400 / width, 1200 / height);
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    canvas
+      .getContext("2d")
+      ?.drawImage(
+        image,
+        x * w,
+        y * h,
+        width,
+        height,
+        0,
+        0,
+        canvas.width,
+        canvas.height,
+      );
+  }, [image, region]);
+  return (
+    <canvas
+      className="crop"
+      ref={ref}
+      aria-label="Selected area of original page"
+    />
   );
 }
 
@@ -190,6 +300,10 @@ function VlmLayout({
   agentic?: Agentic;
   pagePreviewBase: string;
 }) {
+  const [preview, setPreview] = useState<HTMLImageElement>();
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("");
+  const [fit, setFit] = useState(false);
   const [zoom, setZoom] = useState(100);
   const [boxes, setBoxes] = useState(true);
   const canvas = useRef<HTMLDivElement>(null);
@@ -200,9 +314,35 @@ function VlmLayout({
     "loading" | "loaded" | "error"
   >("loading");
   const { pages, sourceRender } = layout.metadata;
-  const regions = layout.annotations
-    .filter((region) => region.page === page)
-    .sort((a, b) => a.readingOrder - b.readingOrder);
+  const byPage = useMemo(() => {
+    const groups = new Map<number, Region[]>();
+    for (const region of layout.annotations) {
+      if (!groups.has(region.page)) groups.set(region.page, []);
+      groups.get(region.page)!.push(region);
+    }
+    for (const group of groups.values())
+      group.sort((a, b) => a.readingOrder - b.readingOrder);
+    return groups;
+  }, [layout.annotations]);
+  const regions = byPage.get(page) ?? [];
+  const term = query.trim().toLowerCase();
+  const searching = !!(term || filter);
+  const matches = searching
+    ? Array.from(byPage.keys())
+        .sort((a, b) => a - b)
+        .flatMap((key) => byPage.get(key)!)
+        .filter(
+          (r) =>
+            (!filter ||
+              (filter === "review"
+                ? r.reviewRequired
+                : r.label === filter.slice(1))) &&
+            (!term ||
+              [r.text, r.label, r.fieldKey, r.notes].some((v) =>
+                v?.toLowerCase().includes(term),
+              )),
+        )
+    : regions;
   const selected =
     regions.find((region) => region.id === selectedId) ??
     regions.find((region) => region.text.trim()) ??
@@ -213,15 +353,47 @@ function VlmLayout({
     (page === 1 ? sourceRender.page1Pixels : undefined);
 
   function changePage(nextPage: number) {
+    if (nextPage === page) return;
+    setPreview(undefined);
     setPreviewStatus("loading");
     canvas.current?.scrollTo(0, 0);
-    list.current?.scrollTo(0, 0);
+    if (!searching) list.current?.scrollTo(0, 0);
     setPage(nextPage);
     setSelectedId(undefined);
   }
+  const sheet = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const pane = canvas.current;
+    const paper = sheet.current;
+    if (!pane || !paper || !selectedId || !selected || !preview) return;
+    const [x, y, right, bottom] = selected.bbox;
+    pane.scrollTo({
+      left:
+        paper.offsetLeft +
+        (paper.offsetWidth * (x + right)) / 2000 -
+        pane.clientWidth / 2,
+      top:
+        paper.offsetTop +
+        (paper.offsetHeight * (y + bottom)) / 2000 -
+        pane.clientHeight / 2,
+    });
+  }, [selectedId, selected, preview, zoom, fit]);
+  const rail = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const track = rail.current;
+    const item = track?.children[page - 1] as HTMLElement | undefined;
+    if (track && item)
+      track.scrollTo({
+        top: item.offsetTop - (track.clientHeight - item.offsetHeight) / 2,
+      });
+  }, [page]);
 
   return (
-    <section className="vlm-layout" aria-labelledby="vlm-layout-title">
+    <section
+      data-vision={!agentic}
+      className="vlm-layout"
+      aria-labelledby="vlm-layout-title"
+    >
       <div className="vlm-layout-heading">
         <div>
           <h4 id="vlm-layout-title">
@@ -235,23 +407,38 @@ function VlmLayout({
           </p>
         </div>
         <div className="vlm-layout-nav">
+          <button aria-pressed={fit} onClick={() => setFit(!fit)}>
+            Fit page
+          </button>
           <button onClick={() => setBoxes(!boxes)} aria-pressed={boxes}>
             Boxes
           </button>
           <button
             aria-label="Zoom out"
             disabled={zoom <= 50}
-            onClick={() => setZoom(zoom - 25)}
+            onClick={() => {
+              setFit(false);
+              setZoom(zoom - 25);
+            }}
           >
             −
           </button>
-          <button title="Reset zoom" onClick={() => setZoom(100)}>
-            {zoom}%
+          <button
+            title="Reset zoom"
+            onClick={() => {
+              setFit(false);
+              setZoom(100);
+            }}
+          >
+            {fit ? "Fit" : zoom + "%"}
           </button>
           <button
             aria-label="Zoom in"
             disabled={zoom >= 300}
-            onClick={() => setZoom(zoom + 25)}
+            onClick={() => {
+              setFit(false);
+              setZoom(zoom + 25);
+            }}
           >
             +
           </button>
@@ -276,13 +463,46 @@ function VlmLayout({
         )}
       </div>
       <div className="vlm-layout-body">
+        {pages > 1 && (
+          <div className="page-rail" aria-label="Page overview" ref={rail}>
+            {Array.from({ length: pages }, (_, i) => (
+              <button
+                key={i}
+                aria-current={page === i + 1 ? "page" : undefined}
+                aria-label={"Go to page " + (i + 1)}
+                onClick={() => changePage(i + 1)}
+              >
+                <svg viewBox="0 0 1000 1350" aria-hidden="true">
+                  {byPage.get(i + 1)?.map((r) => (
+                    <rect
+                      key={r.id}
+                      x={r.bbox[0]}
+                      y={r.bbox[1] * 1.35}
+                      width={r.bbox[2] - r.bbox[0]}
+                      height={(r.bbox[3] - r.bbox[1]) * 1.35}
+                      fill={tone(r)}
+                      opacity={selected?.id === r.id ? 1 : 0.4}
+                    />
+                  ))}
+                </svg>
+                {i + 1}
+              </button>
+            ))}
+          </div>
+        )}
         <div ref={canvas} className="vlm-layout-canvas">
           <div
+            ref={sheet}
             className="vlm-layout-page"
             role="group"
             aria-label={`Bounding boxes for page ${page}`}
             style={{
-              width: zoom + "%",
+              width:
+                fit && preview
+                  ? "min(100%, " +
+                    (preview.naturalWidth / preview.naturalHeight) * 100 +
+                    "cqh)"
+                  : zoom + "%",
               aspectRatio:
                 previewStatus === "loading" && dimensions
                   ? dimensions.join(" / ")
@@ -296,7 +516,10 @@ function VlmLayout({
               src={`${pagePreviewBase}/${page}`}
               alt={`Uploaded document, page ${page}`}
               hidden={previewStatus !== "loaded"}
-              onLoad={() => setPreviewStatus("loaded")}
+              onLoad={(e) => {
+                setPreview(e.currentTarget);
+                setPreviewStatus("loaded");
+              }}
               onError={() => setPreviewStatus("error")}
             />
             {previewStatus !== "loaded" && (
@@ -306,9 +529,16 @@ function VlmLayout({
                   : "Page preview unavailable."}
               </p>
             )}
+            {previewStatus === "loaded" && !agentic && (
+              <div
+                key={"scan-" + page}
+                className="page-scan"
+                aria-hidden="true"
+              />
+            )}
             {previewStatus === "loaded" &&
               boxes &&
-              regions.map((region, index) => {
+              regions.map((region) => {
                 const [left, top, right, bottom] = region.bbox;
                 return (
                   <button
@@ -319,18 +549,31 @@ function VlmLayout({
                     aria-pressed={selected?.id === region.id}
                     onClick={() => {
                       setSelectedId(region.id);
-                      list.current?.children[index]?.scrollIntoView({
-                        block: "nearest",
-                      });
+                      const index = matches.indexOf(region);
+                      if (index >= 0)
+                        list.current?.children[index]?.scrollIntoView({
+                          block: "nearest",
+                        });
                     }}
                     style={{
+                      animationDelay:
+                        Math.min(500, region.readingOrder * 30) + "ms",
+                      color: tone(region),
                       left: `${left / 10}%`,
                       top: `${top / 10}%`,
                       width: `${(right - left) / 10}%`,
                       height: `${(bottom - top) / 10}%`,
                     }}
                   >
-                    <span aria-hidden="true">{region.readingOrder}</span>
+                    <span
+                      style={{
+                        background:
+                          selected?.id === region.id ? "#bc3613" : tone(region),
+                      }}
+                      aria-hidden="true"
+                    >
+                      {region.readingOrder}
+                    </span>
                   </button>
                 );
               })}
@@ -344,12 +587,34 @@ function VlmLayout({
               tabIndex={0}
               aria-live="polite"
             >
-              <strong>
-                {selected.readingOrder} · {selected.label}
-              </strong>
-              <p className="coords">
-                Bounds [{selected.bbox.join(", ")}] · 0–1000
+              <div className="region-title">
+                <span style={{ background: tone(selected) }}>
+                  {selected.readingOrder}
+                </span>
+                <strong>{selected.label}</strong>
+                {selected.text.trim() && <CopyButton value={selected.text} />}
+              </div>
+              {preview && <RegionCrop image={preview} region={selected} />}
+              <p className="ocr-text">
+                {selected.text.trim() || "No text returned for this region."}
               </p>
+              <div className="region-meta">
+                {selected.language && <span>{selected.language}</span>}
+                {selected.fieldKey && <span>{selected.fieldKey}</span>}
+                {selected.ocrConfidence != null && (
+                  <span>
+                    OCR confidence {Math.round(selected.ocrConfidence * 100)}%
+                  </span>
+                )}
+                {selected.reviewRequired && <strong>Review required</strong>}
+              </div>
+              {selected.notes && <p>{selected.notes}</p>}
+              <details>
+                <summary>Coordinates</summary>
+                <p className="coords">
+                  Bounds [{selected.bbox.join(", ")}] · 0–1000
+                </p>
+              </details>
               {trace && (
                 <>
                   <p>
@@ -389,49 +654,72 @@ function VlmLayout({
                   )}
                 </>
               )}
-              <p className="ocr-text">
-                {selected.text.trim() || "No text returned for this region."}
-              </p>
             </div>
           )}
-          <h5>Regions in reading order</h5>
-          {regions.length ? (
+          <h5>
+            {searching ? "All pages" : "Reading order"} · {matches.length}{" "}
+            {matches.length === 1 ? "region" : "regions"}
+          </h5>
+          <div className="region-search">
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                list.current?.scrollTo(0, 0);
+              }}
+              placeholder="Search all pages…"
+              aria-label="Search all pages"
+            />
+            <select
+              value={filter}
+              aria-label="Filter regions"
+              onChange={(e) => {
+                setFilter(e.target.value);
+                list.current?.scrollTo(0, 0);
+              }}
+            >
+              <option value="">All types</option>
+              <option value="review">Needs review</option>
+              {Array.from(new Set(layout.annotations.map((r) => r.label)))
+                .sort()
+                .map((label) => (
+                  <option key={label} value={"#" + label}>
+                    {label}
+                  </option>
+                ))}
+            </select>
+          </div>
+          {matches.length ? (
             <ol ref={list}>
-              {regions.map((region) => (
+              {matches.map((region) => (
                 <li key={region.id}>
                   <button
-                    type="button"
                     aria-pressed={selected?.id === region.id}
                     onClick={() => {
+                      changePage(region.page);
                       setSelectedId(region.id);
-                      const pane = canvas.current;
-                      const sheet =
-                        pane?.querySelector<HTMLElement>(".vlm-layout-page");
-                      if (pane && sheet) {
-                        const [x, y, right, bottom] = region.bbox;
-                        pane.scrollTo({
-                          left:
-                            sheet.offsetLeft +
-                            (sheet.offsetWidth * (x + right)) / 2000 -
-                            pane.clientWidth / 2,
-                          top:
-                            sheet.offsetTop +
-                            (sheet.offsetHeight * (y + bottom)) / 2000 -
-                            pane.clientHeight / 2,
-                        });
-                      }
                     }}
                   >
-                    <span>{region.readingOrder}</span> {region.label}
-                    {agentic && region.reviewRequired && (
-                      <strong> · Review</strong>
-                    )}
+                    <i style={{ background: tone(region) }} />
+                    <b>
+                      {searching && "P" + region.page + " · "}
+                      {region.readingOrder} · {region.label}
+                      {region.reviewRequired && <strong> · Review</strong>}
+                    </b>
+                    <small>
+                      {region.text.trim().slice(0, 180) || "No extracted text"}
+                    </small>
                   </button>
                 </li>
               ))}
             </ol>
           ) : (
-            <p>No regions detected on this page.</p>
+            <p>
+              {searching
+                ? "No matching regions."
+                : "No regions detected on this page."}
+            </p>
           )}
         </div>
       </div>

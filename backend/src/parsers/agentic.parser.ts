@@ -113,14 +113,13 @@ export class AgenticParser implements PdfParser {
           signal,
         );
         failedOperation = `Invalid Agentic layout or history on page ${page}.`;
-        const { metadata, annotations, model, regions } = parseAgenticPage(
-          raw,
-          page,
-        );
+        const { metadata, annotations, model, regions, calls } =
+          parseAgenticPage(raw, page);
         if (agentic.model && agentic.model !== model)
           throw new ParserStepError(failedOperation);
         agentic.model = model;
         Object.assign(agentic.regions, regions);
+        if (calls) (agentic.calls ??= []).push(...calls);
         layout ??= {
           metadata: {
             ...metadata,
