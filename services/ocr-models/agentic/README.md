@@ -4,14 +4,14 @@ The worker renders each PDF page or submits an uploaded PNG or JPEG to the priva
 
 ## Full stack
 
-Use a Linux AMD64 machine with NVIDIA Container Toolkit and the driver required by Surya. Follow the root README for the full stack environment. Set a fresh `AGENTIC_API_KEY` using `openssl rand -hex 32` and set `AGENTIC_IMAGE_TAG` to the published release. From the repository root, with the full stack settings in .env, run
+Use a Linux AMD64 machine with NVIDIA Container Toolkit and the driver required by Surya. Follow the root README for the full stack environment. Set a fresh `AGENTIC_API_KEY` using `openssl rand -hex 32` and set `AGENTIC_IMAGE_TAG` to the published release. From the repository root, with the full stack settings in .env.full, run
 
 ```sh
-docker compose -f docker-compose.full.yml --profile agentic up -d
-docker compose -f docker-compose.full.yml --profile agentic ps
+docker compose --env-file .env.full -f docker-compose.full.yml up -d
+docker compose --env-file .env.full -f docker-compose.full.yml ps
 ```
 
-The profile adds a private model service. The default stack does not start it or require its key. Wait for Agentic to become healthy before submitting Agentic jobs. The worker remains available to other methods if this model is offline.
+The full stack starts Agentic on the private model network by default. Wait for Agentic to become healthy before submitting Agentic jobs. The worker remains available to other methods if this model is offline.
 
 ## Separate deployment
 

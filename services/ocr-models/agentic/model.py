@@ -16,22 +16,34 @@ one JSON object matching the requested format, without markdown. All boxes are i
 class Qwen:
     def __init__(self):
         import torch
-        from transformers import AutoProcessor, Qwen2_5_VLForConditionalGeneration
+        from transformers import AutoConfig, AutoProcessor, Qwen2_5_VLForConditionalGeneration
 
         if not torch.cuda.is_available():
             raise RuntimeError("Agentic requires CUDA")
         self.torch = torch
         self.tokens = int(os.getenv("AGENTIC_MAX_NEW_TOKENS", "1024"))
         self.pixels = int(os.getenv("AGENTIC_MAX_PIXELS", "1003520"))
-        self.processor = AutoProcessor.from_pretrained(MODEL, max_pixels=self.pixels)
-        self.model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
-            MODEL, device_map={"": 0}, torch_dtype=torch.float16, attn_implementation="sdpa",
-        ).eval()
-        quantization = getattr(self.model.config, "quantization_config", {})
-        if hasattr(quantization, "to_dict"):
-            quantization = quantization.to_dict()
+        config = AutoConfig.from_pretrained(MODEL)
+        quantization = getattr(config, "quantization_config", None) or {}
         if quantization.get("bits") != 4 or quantization.get("quant_method") != "awq":
-            raise RuntimeError("Expected an INT4 checkpoint")
+            raise RuntimeError("Expected an INT4 AWQ checkpoint")
+
+        # Qwen stores lm_head.weight as a dense tensor, but its AWQ config
+        # only excludes the vision encoder from linear layer replacement.
+        excluded = list(quantization.get("modules_to_not_convert") or [])
+        if "lm_head" not in excluded:
+            excluded.append("lm_head")
+        quantization["modules_to_not_convert"] = excluded
+
+        self.processor = AutoProcessor.from_pretrained(MODEL, max_pixels=self.pixels)
+        model, loading = Qwen2_5_VLForConditionalGeneration.from_pretrained(
+            MODEL, config=config, device_map={"": 0}, torch_dtype=torch.float16,
+            attn_implementation="sdpa", output_loading_info=True,
+        )
+        for key in ("missing_keys", "unexpected_keys"):
+            if any(name.startswith("lm_head.") for name in loading[key]):
+                raise RuntimeError(f"Qwen AWQ output layer mismatch ({key})")
+        self.model = model.eval()
         self.offload = os.getenv("AGENTIC_CPU_OFFLOAD", "0") == "1"
 
     def generate(self, prompt, images):
@@ -44,7 +56,10 @@ class Qwen:
         if n + self.tokens > 8192:
             return ""
         with torch.inference_mode():
-            output = self.model.generate(**inputs, do_sample=False, max_new_tokens=self.tokens)
+            output = self.model.generate(
+                **inputs, do_sample=False, temperature=None, top_p=None, top_k=None,
+                max_new_tokens=self.tokens,
+            )
         return self.processor.decode(output[0, n:], skip_special_tokens=True).strip()
 
     def recognize(self, strategy, metadata, regions):
