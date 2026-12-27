@@ -1,0 +1,9 @@
+**
+!ocr-models/
+!ocr-models/agentic/
+!ocr-models/agentic/*.py
+!ocr-models/agentic/prompt-v1.txt
+!ocr-models/agentic/requirements.txt
+!layout-parsers/
+!layout-parsers/paddleocr/
+!layout-parsers/paddleocr/layout_schema.py

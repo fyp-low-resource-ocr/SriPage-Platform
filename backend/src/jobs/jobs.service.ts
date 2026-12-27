@@ -90,7 +90,7 @@ export class JobsService {
     const result = job.pipeline?.parsedOutput ?? job.result;
     const pages = (result as { pages?: number } | null)?.pages;
     if (
-      job.method !== 'vlm' ||
+      !['vlm', 'agentic'].includes(job.method) ||
       !Number.isSafeInteger(page) ||
       page < 1 ||
       typeof pages !== 'number' ||

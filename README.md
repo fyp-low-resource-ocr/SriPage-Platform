@@ -43,3 +43,7 @@ docker compose --env-file .env.full -f docker-compose.full.yml ps
 ```
 
 Open the configured `FRONTEND_ORIGIN`. The worker starts after both model services are healthy. Surya downloads the base model and adapter from Hugging Face on first startup and caches them in a named volume. Only the frontend and Silo S3 API publish host ports.
+
+## Agentic OCR
+
+Select **Agentic** for Qwen-guided region classification, boundary correction and Surya recognition feedback. To run all three services on the same machine, set a separate `AGENTIC_API_KEY` in the full stack environment and add `--profile agentic` to the full Compose command. See the [Agentic setup and verification guide](./services/ocr-models/agentic/README.md) for separate deployments, resource controls and the result format.

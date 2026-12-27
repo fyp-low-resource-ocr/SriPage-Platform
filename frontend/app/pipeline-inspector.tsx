@@ -102,8 +102,9 @@ export function PipelineInspector({
     parsedOutput,
   } = job.pipeline ?? {};
   const parserOutput = parsedOutput ?? job.result;
-  const isVlm = job.method === "vlm";
-  const vlmResult = isVlm ? getVlmResult(parserOutput) : undefined;
+  const isAgentic = job.method === "agentic";
+  const hasLayout = isAgentic || job.method === "vlm";
+  const vlmResult = hasLayout ? getVlmResult(parserOutput) : undefined;
   const document = {
     filename: job.filename,
     mimeType: job.mimeType,
@@ -128,13 +129,13 @@ export function PipelineInspector({
       input: document,
       output: parseStartedAt ? parserInput : null,
       handoff:
-        isVlm
+        hasLayout
           ? "The worker passes the uploaded document to the layout parser."
           : "The worker passes the uploaded document reference and parser configuration to Parse.",
     },
     {
       id: "parse",
-      label: vlmResult?.ocrModel ? "Layout and OCR" : isVlm ? "Layout parser" : "Parse",
+      label: isAgentic ? "Agentic OCR" : vlmResult?.ocrModel ? "Layout and OCR" : hasLayout ? "Layout parser" : "Parse",
       status:
         failedStage === "parse"
           ? "failed"
@@ -151,7 +152,7 @@ export function PipelineInspector({
       end: saveStartedAt ?? (failedStage === "parse" ? finishedAt : undefined),
       input: parseStartedAt || job.status === "completed" ? parserInput : null,
       output: parserOutput,
-      handoff: isVlm
+      handoff: hasLayout
         ? "Detected regions are saved as layout JSON."
         : "The demo parser returns sample JSON to Save result.",
     },
@@ -208,10 +209,10 @@ export function PipelineInspector({
         <dl className="pipeline-metadata">
           <div>
             <dt>Method</dt>
-            <dd>{job.method} · {isVlm ? "Layout parsing" : "Demo parser"}</dd>
+            <dd>{job.method} · {hasLayout ? "Layout parsing" : "Demo parser"}</dd>
           </div>
           <div>
-            <dt>{isVlm ? "Worker runtime" : "Runtime"}</dt>
+            <dt>{hasLayout ? "Worker runtime" : "Runtime"}</dt>
             <dd>{job.runtime?.toUpperCase() ?? "—"}</dd>
           </div>
           <div>

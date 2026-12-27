@@ -1,6 +1,18 @@
 import { useState } from "react";
 
+type Snapshot = { label: string; bbox: number[]; text: string };
+type Agentic = {
+  model: string;
+  regions: Record<string, {
+    classificationConfidence?: number;
+    correctionAttempts: number;
+    origin: string;
+    history: { operation: string; accepted: boolean; before: Snapshot[]; after: Snapshot[] }[];
+  }>;
+};
+
 type Region = {
+  reviewRequired?: boolean;
   id: string;
   page: number;
   readingOrder: number;
@@ -21,8 +33,8 @@ type Layout = {
 };
 
 export function getVlmResult(output: unknown) {
-  const { layout, ocrModel } =
-    (output as { fields?: { layout?: Layout; ocrModel?: unknown } } | null)
+  const { layout, ocrModel, agentic } =
+    (output as { fields?: { layout?: Layout; ocrModel?: unknown; agentic?: Agentic } } | null)
       ?.fields ?? {};
   if (
     layout?.metadata?.sourceRender &&
@@ -30,17 +42,19 @@ export function getVlmResult(output: unknown) {
     layout.metadata.pages > 0 &&
     Array.isArray(layout.annotations)
   ) {
-    return { layout, ocrModel: typeof ocrModel === "string" ? ocrModel : undefined };
+    return { layout, agentic, ocrModel: typeof ocrModel === "string" ? ocrModel : undefined };
   }
 }
 
 export function VlmLayout({
   layout,
   ocrModel,
+  agentic,
   pagePreviewBase,
 }: {
   layout: Layout;
   ocrModel?: string;
+  agentic?: Agentic;
   pagePreviewBase: string;
 }) {
   const [page, setPage] = useState(1);
@@ -53,6 +67,7 @@ export function VlmLayout({
   const selected =
     regions.find((region) => region.id === selectedId) ??
     (ocrModel ? regions.find((region) => region.text.trim()) ?? regions[0] : undefined);
+  const trace = selected && agentic?.regions[selected.id];
   const dimensions =
     sourceRender.pagePixels?.[page - 1] ??
     (page === 1 ? sourceRender.page1Pixels : undefined);
@@ -68,6 +83,7 @@ export function VlmLayout({
       <div className="vlm-layout-heading">
         <div>
           <h4 id="vlm-layout-title">{ocrModel ? "Layout and OCR" : "Detected layout"}</h4>
+          {agentic && <p>Agent {agentic.model}</p>}
           {ocrModel && <p>OCR model {ocrModel}</p>}
           <p aria-live="polite">
             Page {page} of {pages} · {regions.length} detected{" "}
@@ -147,6 +163,7 @@ export function VlmLayout({
                     onClick={() => setSelectedId(region.id)}
                   >
                     <span>{region.readingOrder}</span> {region.label}
+                    {agentic && region.reviewRequired && <strong> · Review</strong>}
                   </button>
                 </li>
               ))}
@@ -157,6 +174,29 @@ export function VlmLayout({
           {selected && (
             <div className="vlm-region-details" aria-live="polite">
               <strong>{selected.readingOrder} · {selected.label}</strong>
+              {trace && (
+                <>
+                  <p>{selected.reviewRequired ? "Needs human review" : "Checked"} · {trace.origin === "qwen" ? "Qwen" : "PaddleOCR"} · {trace.correctionAttempts} correction attempts</p>
+                  {trace.classificationConfidence !== undefined && (
+                    <p>Classification confidence (estimate) {Math.round(trace.classificationConfidence * 100)}%</p>
+                  )}
+                  {trace.history.length > 0 && (
+                    <details key={selected.id}>
+                      <summary>Modification history ({trace.history.length})</summary>
+                      {trace.history.map((event, i) => (
+                        <div key={i}>
+                          <strong>{event.operation.replaceAll("_", " ")} · {event.accepted ? "Accepted" : "Rejected"}</strong>
+                          {(["before", "after"] as const).map((stage) =>
+                            event[stage].map((item, j) => (
+                              <p key={stage + j}>{stage === "before" ? "Before" : "Proposed"} · {item.label} [{item.bbox.join(", ")}] {item.text}</p>
+                            ))
+                          )}
+                        </div>
+                      ))}
+                    </details>
+                  )}
+                </>
+              )}
               <p>{selected.text.trim() || "No text returned for this region."}</p>
             </div>
           )}

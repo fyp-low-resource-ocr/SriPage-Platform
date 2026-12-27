@@ -114,7 +114,7 @@ function TaskDetails({ id }: { id: string }) {
         cancelError={cancelError}
         onCancel={() => void cancelJob()}
       />
-      {job.status === "completed" && job.method !== "vlm" && (
+      {job.status === "completed" && job.method !== "vlm" && job.method !== "agentic" && (
         <div className="result-screen">
           <SampleDocument />
         </div>

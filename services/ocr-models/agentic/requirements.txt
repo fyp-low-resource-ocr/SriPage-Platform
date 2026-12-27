@@ -1,0 +1,10 @@
+fastapi>=0.116,<1
+pydantic>=2.10,<3
+httpx==0.28.1
+uvicorn>=0.35,<1
+pillow>=11,<13
+torch==2.6.0
+torchvision==0.21.0
+transformers==4.51.3
+autoawq==0.2.9
+accelerate==1.6.0

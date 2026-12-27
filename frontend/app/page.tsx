@@ -66,7 +66,7 @@ function UploadScreen({
           onDragOver={(e) => e.preventDefault()}
           onDrop={drop}
         >
-          <input type="file" accept={method === "vlm" ? VLM_ACCEPT : ACCEPT} onChange={choose} />
+          <input type="file" accept={(method === "vlm" || method === "agentic") ? VLM_ACCEPT : ACCEPT} onChange={choose} />
           <div className="upload-circle">
             <Icon>cloud_upload</Icon>
           </div>
@@ -74,7 +74,7 @@ function UploadScreen({
           <p>
             {file
               ? `${(file.size / 1024 / 1024).toFixed(2)} MB ready`
-              : method === "vlm"
+              : (method === "vlm" || method === "agentic")
                 ? "PDF, JPEG, and PNG. Images up to 20 MiB."
                 : "Supported formats: PDF, CSV, XLSX, and JSON."}
           </p>
@@ -141,6 +141,7 @@ function UploadScreen({
             >
               <option value="non-vlm">Non-VLM</option>
               <option value="vlm">VLM</option>
+              <option value="agentic">Agentic</option>
             </select>
           </div>
         </details>

@@ -85,7 +85,9 @@ export class JobsController {
   @Get('jobs/:id/pages/:page')
   @Header('Cache-Control', 'private, no-store')
   @Header('X-Content-Type-Options', 'nosniff')
-  @ApiOperation({ summary: 'Preview an uploaded page with VLM layout output' })
+  @ApiOperation({
+    summary: 'Preview an uploaded page with VLM or Agentic layout output',
+  })
   pagePreview(
     @Param('id', ParseUUIDPipe) id: string,
     @Param('page', ParseIntPipe) page: number,

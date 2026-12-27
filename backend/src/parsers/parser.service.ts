@@ -1,3 +1,4 @@
+import { AgenticParser } from './agentic.parser';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { DummyNonVlmParser } from './dummy.parser';
 import { PdfParser, ParserRuntime, ParserInput } from './parser.types';
@@ -5,10 +6,11 @@ import { VlmParser } from './vlm.parser';
 @Injectable()
 export class ParserService {
   private readonly parsers: Map<string, PdfParser>;
-  constructor(vlm: VlmParser) {
+  constructor(vlm: VlmParser, agentic: AgenticParser) {
     this.parsers = new Map<string, PdfParser>([
       ['non-vlm', new DummyNonVlmParser()],
       ['vlm', vlm],
+      ['agentic', agentic],
     ]);
   }
   private readonly initializedRuntimes = new Set<ParserRuntime>();
