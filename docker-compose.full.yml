@@ -94,7 +94,7 @@ services:
       WORKER_CONCURRENCY: "${WORKER_CONCURRENCY:-1}"
       AGENTIC_TIMEOUT_MS: "${AGENTIC_TIMEOUT_MS:-3600000}"
       AGENTIC_URL: http://agentic:8000/v1/agentic
-      AGENTIC_PRIVATE_KEY: "${AGENTIC_API_KEY:-}"
+      AGENTIC_PRIVATE_KEY: "${AGENTIC_API_KEY:?set AGENTIC_API_KEY}"
       VLM_LAYOUT_PARSER_MODEL: PP-DocLayoutV2
       VLM_LAYOUT_PARSER_URL: http://layout-parser:8000/v1/layout
       VLM_LAYOUT_PARSER_PRIVATE_KEY: "${LAYOUT_API_KEY:?set LAYOUT_API_KEY}"
@@ -172,7 +172,6 @@ services:
     networks: [models, model-downloads]
 
   agentic:
-    profiles: [agentic]
     image: "docker.io/${DOCKERHUB_USERNAME:?set DOCKERHUB_USERNAME}/sripage-agentic:${AGENTIC_IMAGE_TAG:-latest}"
     platform: linux/amd64
     init: true
@@ -187,7 +186,7 @@ services:
       AGENTIC_TOOL_TIMEOUT: ${AGENTIC_TOOL_TIMEOUT:-180}
       HF_TOKEN: ${HF_TOKEN:-}
       HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-0}
-      AGENTIC_API_KEY: "${AGENTIC_API_KEY:-}"
+      AGENTIC_API_KEY: "${AGENTIC_API_KEY:?set AGENTIC_API_KEY}"
       AGENTIC_LAYOUT_URL: http://layout-parser:8000/v1/layout
       AGENTIC_LAYOUT_KEY: "${LAYOUT_API_KEY:?set LAYOUT_API_KEY}"
       AGENTIC_OCR_URL: http://ocr:8000/v1/ocr

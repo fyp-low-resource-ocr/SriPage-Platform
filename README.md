@@ -31,7 +31,7 @@ For an existing deployment, keep its Compose project name and set the volume ove
 
 ## SriPage Document AI
 
-[docker-compose.full.yml](./docker-compose.full.yml) deploys the frontend, backend, worker, PostgreSQL, Redis, Silo, PaddleOCR PP-DocLayoutV2, and Surya OCR-2 on one host using the published Docker Hub images. Surya requires a Linux AMD64 host with an NVIDIA GPU, a CUDA 12.8-compatible driver, and NVIDIA Container Toolkit.
+[docker-compose.full.yml](./docker-compose.full.yml) deploys the frontend, backend, worker, PostgreSQL, Redis, Silo, PaddleOCR PP-DocLayoutV2, Surya OCR-2, and Agentic OCR with Qwen2.5-VL-7B INT4 on one host using the published Docker Hub images. Surya and Agentic require a Linux AMD64 host with an NVIDIA GPU, a CUDA 12.8-compatible driver, and NVIDIA Container Toolkit.
 
 Copy [.env.full.example](./.env.full.example) to `.env.full` and fill in the Docker Hub namespace, passwords, storage secret, and model API keys. The example uses loopback HTTP for access from the Docker host. For remote access, configure the published ports and browser-facing URLs for your deployment.
 
@@ -42,8 +42,8 @@ docker compose --env-file .env.full -f docker-compose.full.yml up -d
 docker compose --env-file .env.full -f docker-compose.full.yml ps
 ```
 
-Open the configured `FRONTEND_ORIGIN`. The worker starts after both model services are healthy. Surya downloads the base model and adapter from Hugging Face on first startup and caches them in a named volume. Only the frontend and Silo S3 API publish host ports.
+Open the configured `FRONTEND_ORIGIN`. The worker and Agentic start once PaddleOCR and Surya are healthy. The worker can process other methods while Agentic loads Qwen. Surya downloads the base model and adapter from Hugging Face on first startup and caches them in a named volume. Only the frontend and Silo S3 API publish host ports.
 
 ## Agentic OCR
 
-Select **Agentic** for Qwen-guided region classification, boundary correction and Surya recognition feedback. To run all three services on the same machine, set a separate `AGENTIC_API_KEY` in the full stack environment and add `--profile agentic` to the full Compose command. See the [Agentic setup and verification guide](./services/ocr-models/agentic/README.md) for separate deployments, resource controls and the result format.
+Select **Agentic** for Qwen-guided region classification, boundary correction and Surya recognition feedback. The full stack starts Agentic by default. Add a separate `AGENTIC_API_KEY` to existing `.env.full` files before upgrading. See the [Agentic setup and verification guide](./services/ocr-models/agentic/README.md) for separate deployments, resource controls and the result format.
