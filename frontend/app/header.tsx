@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useSyncExternalStore } from "react";
 
 const THEME_EVENT = "sripage-theme-change";
@@ -14,9 +15,9 @@ const themeStore = {
   },
   getSnapshot: (): "dark" | "light" => {
     const stored = window.localStorage.getItem("sripage-theme");
-    return stored === "light" ? "light" : "dark";
+    return stored === "dark" ? "dark" : "light";
   },
-  getServerSnapshot: () => "dark" as const,
+  getServerSnapshot: () => "light" as const,
 };
 
 const ICON_PATHS: Record<string, string> = {
@@ -89,11 +90,33 @@ export function Header() {
   return (
     <header className="topbar">
       <div className="topbar-inner">
-        <div className="brand">
-          <h1>SriPage</h1>
-          <p>v1.0.0-beta</p>
-        </div>
+        <Link className="brand" href="/">
+          <svg
+            width="34"
+            height="34"
+            viewBox="0 0 34 34"
+            aria-hidden="true"
+            fill="currentColor"
+          >
+            <path d="M1 10 17 2l16 8-16 8zM1 17l5-2.5L17 20l11-5.5 5 2.5-16 8zM1 24l5-2.5L17 27l11-5.5 5 2.5-16 8z" />
+          </svg>
+          SriPage <small>v1.0.0-beta</small>
+        </Link>
         <div className="top-actions">
+          <Link href="/#history-heading">
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              aria-hidden="true"
+            >
+              <path d="M3 4v6h6M3 10a9 9 0 1 1 1 7M12 7v6l4 2" />
+            </svg>
+            Recent files
+          </Link>
           <button
             className="theme-toggle"
             type="button"
@@ -101,17 +124,7 @@ export function Header() {
             aria-pressed={theme === "light"}
             onClick={toggleTheme}
           >
-            <span className="theme-toggle-track">
-              <span className="theme-toggle-thumb">
-                <Icon>{theme === "dark" ? "dark_mode" : "light_mode"}</Icon>
-              </span>
-            </span>
-          </button>
-          <button aria-label="Notifications">
-            <Icon>notifications</Icon>
-          </button>
-          <button aria-label="Account">
-            <Icon>account_circle</Icon>
+            <Icon>{theme === "dark" ? "light_mode" : "dark_mode"}</Icon>
           </button>
         </div>
       </div>
