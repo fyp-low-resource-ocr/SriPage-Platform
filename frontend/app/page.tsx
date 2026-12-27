@@ -49,118 +49,198 @@ function UploadScreen({
   busy: boolean;
   message: string;
 }) {
+  const [dragging, setDragging] = useState(false);
+  const vision = method !== "non-vlm";
+  const completed = jobs.filter((job) => job.status === "completed");
+  const times = completed.flatMap(({ pipeline }) => {
+    if (!pipeline?.parseStartedAt || !pipeline.saveStartedAt) return [];
+    const ms =
+      Date.parse(pipeline.saveStartedAt) - Date.parse(pipeline.parseStartedAt);
+    return ms >= 0 ? [ms] : [];
+  });
   const choose = (e: ChangeEvent<HTMLInputElement>) =>
     setFile(e.target.files?.[0] ?? null);
   const drop = (e: DragEvent<HTMLLabelElement>) => {
     e.preventDefault();
-    setFile(e.dataTransfer.files?.[0] ?? null);
+    setDragging(false);
+    if (!busy) setFile(e.dataTransfer.files?.[0] ?? null);
   };
   return (
     <>
       <main className="dashboard">
         <div className="intro">
-          <p>Upload documents to begin parsing.</p>
-        </div>
-        <label
-          className="upload-zone"
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={drop}
-        >
-          <input type="file" accept={method === "vlm" ? VLM_ACCEPT : ACCEPT} onChange={choose} />
-          <div className="upload-circle">
-            <Icon>cloud_upload</Icon>
+          <div>
+            <h1>
+              Document <em>parser</em>
+            </h1>
+            <p>
+              Extract text, layout, and structured data from your documents.
+            </p>
           </div>
-          <h2>{file ? file.name : "Drop documents here to parse"}</h2>
-          <p>
-            {file
-              ? `${(file.size / 1024 / 1024).toFixed(2)} MB ready`
-              : method === "vlm"
-                ? "PDF, JPEG, and PNG. Images up to 20 MiB."
-                : "Supported formats: PDF, CSV, XLSX, and JSON."}
-          </p>
-          <span className="browse-button">Browse Files</span>
-        </label>
-        <div className="metrics">
-          <div className="metric">
-            <div>
-              <span>Total Parsed Today</span>
-              <Icon>insert_drive_file</Icon>
-            </div>
-            <strong>{jobs.length ? jobs.length.toLocaleString() : "0"}</strong>
-            <em>
-              <Icon>trending_up</Icon> 12%
-            </em>
-          </div>
-          <div className="metric">
-            <div>
-              <span>Avg Extraction Time</span>
-              <Icon>timer</Icon>
-            </div>
-            <strong>1.4s</strong>
-            <em>
-              <Icon>trending_down</Icon> 0.2s
-            </em>
-          </div>
-          <button
-            className="start-button"
-            disabled={!file || busy}
-            onClick={onUpload}
+          <svg
+            className="wave"
+            viewBox="0 0 460 150"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth=".9"
+            aria-hidden="true"
           >
-            {busy ? "Uploading…" : "Start parsing"}
-            <Icon>arrow_forward</Icon>
-          </button>
+            {Array.from({ length: 38 }, (_, i) => (
+              <path
+                key={i}
+                d={`M0 ${90 + i} C100 ${90 - i * 3} 125 ${210 - i * 4} 235 ${80 - i * 1.5} S340 ${150 + i * 2} 460 ${30 + i * 2.6}`}
+              />
+            ))}
+          </svg>
         </div>
-        <details style={{ marginTop: 12, color: "var(--muted)", fontSize: 12 }}>
-          <summary
-            style={{ cursor: "pointer", width: "fit-content", opacity: 0.7 }}
-          >
-            Parsing options
-          </summary>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 10,
-              marginTop: 8,
+        <section className="upload-card" aria-label="Upload document">
+          <label
+            className="upload-zone"
+            data-dragging={dragging}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragging(true);
             }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={drop}
           >
-            <label htmlFor="parsing-method">Method</label>
-            <select
-              id="parsing-method"
-              style={{
-                padding: "6px 26px 6px 8px",
-                border: "1px solid var(--soft-line)",
-                borderRadius: 4,
-                background: "var(--container)",
-                color: "var(--text)",
-                font: "inherit",
-                cursor: "pointer",
-              }}
-              value={method}
-              onChange={(e) => setMethod(e.target.value)}
+            <input
+              type="file"
+              aria-label="Browse files"
+              disabled={busy}
+              accept={vision ? VLM_ACCEPT : ACCEPT}
+              onChange={choose}
+            />
+            <svg
+              className="papers"
+              width="102"
+              height="84"
+              viewBox="0 0 102 84"
+              fill="var(--surface)"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              aria-hidden="true"
             >
-              <option value="non-vlm">Non-VLM</option>
-              <option value="vlm">VLM</option>
-            </select>
+              <rect
+                x="21"
+                y="15"
+                width="45"
+                height="60"
+                rx="4"
+                transform="rotate(-16 44 45)"
+                fill="var(--deep)"
+              />
+              <rect
+                x="39"
+                y="15"
+                width="45"
+                height="60"
+                rx="4"
+                transform="rotate(14 61 45)"
+                fill="var(--tint)"
+                stroke="var(--accent)"
+              />
+              <path d="M29 68V9q0-4 4-4h30l13 13v50q0 4-4 4H33q-4 0-4-4Z" />
+              <path
+                d="M63 5v13h13M38 23h16M38 31h29M38 38h29M38 45h22M38 58h11"
+                fill="none"
+              />
+              <path
+                className="scan"
+                d="M12 42h80"
+                stroke="var(--accent)"
+                strokeWidth="2.5"
+              />
+            </svg>
+            <h2>
+              {file
+                ? file.name
+                : dragging
+                  ? "Release to select"
+                  : "Drop your document here"}
+            </h2>
+            <p>
+              {file
+                ? (file.size / 1024 / 1024).toFixed(2) + " MB ready"
+                : vision
+                  ? "PDF, JPEG, or PNG · Images up to 20 MiB"
+                  : "PDF, CSV, XLSX, or JSON"}
+            </p>
+            <span className="browse-button">
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                aria-hidden="true"
+              >
+                <path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6" />
+              </svg>
+              {file ? "Change file" : "Browse files"}
+            </span>
+          </label>
+          <div className="settings">
+            <label>
+              Parsing method
+              <select
+                disabled={busy}
+                id="parsing-method"
+                value={method}
+                onChange={(e) => setMethod(e.target.value)}
+              >
+                <option value="non-vlm">Non-VLM</option>
+                <option value="vlm">VLM</option>
+                <option value="agentic">Agentic</option>
+              </select>
+            </label>
+            <button
+              className="start-button"
+              disabled={!file || busy}
+              onClick={onUpload}
+            >
+              {busy ? "Uploading…" : "Start parsing"} <Icon>arrow_forward</Icon>
+            </button>
           </div>
-        </details>
-        {message && <p className="notice">{message}</p>}
+        </section>
+        {message && (
+          <p className="pipeline-notice" role="alert">
+            {message}
+          </p>
+        )}
         <section className="history-card" aria-labelledby="history-heading">
           <div className="history-heading">
-            <div>
-              <h2 id="history-heading">Recent files</h2>
-              <p>This browser&apos;s history</p>
-            </div>
-            <Icon>queue</Icon>
+            <h2 id="history-heading">
+              Recent files <small>{jobs.length}</small>
+            </h2>
+            <p>
+              This browser
+              {jobs.length > 0 && ` · ${completed.length} completed`}
+              {times.length > 0 &&
+                ` · ${(times.reduce((a, b) => a + b, 0) / times.length / 1000).toFixed(1)}s avg. extraction`}
+            </p>
           </div>
           {jobs.length === 0 ? (
-            <p className="history-empty">Your parsed files will appear here.</p>
+            <p className="history-empty">
+              <Icon>queue</Icon> Your parsed files will appear here.
+            </p>
           ) : (
             <div className="history-list">
               {jobs.map((job) => (
-                <Link className="history-item" key={job.id} href={`/tasks/${encodeURIComponent(job.id)}`}>
-                  <span><Icon>description</Icon><span>{job.filename}</span></span>
-                  <small>{job.status}</small>
+                <Link
+                  className="history-item"
+                  key={job.id}
+                  href={`/tasks/${encodeURIComponent(job.id)}`}
+                >
+                  <span>
+                    <Icon>description</Icon>
+                    <span>{job.filename}</span>
+                  </span>
+                  <small className="pipeline-status" data-status={job.status}>
+                    {job.status}
+                  </small>
+                  <Icon>arrow_forward</Icon>
                 </Link>
               ))}
             </div>
@@ -198,7 +278,8 @@ export default function Home() {
     let timeout: ReturnType<typeof setTimeout>;
     async function poll() {
       await loadJobs(controller.signal);
-      if (!controller.signal.aborted && hasActiveJobs) timeout = setTimeout(poll, 2000);
+      if (!controller.signal.aborted && hasActiveJobs)
+        timeout = setTimeout(poll, 2000);
     }
     timeout = setTimeout(poll, hasActiveJobs ? 2000 : 0);
     return () => {

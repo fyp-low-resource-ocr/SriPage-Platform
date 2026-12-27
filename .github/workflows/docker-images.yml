@@ -20,6 +20,10 @@ jobs:
           - service: paddleocr
             context: ./services/layout-parsers/paddleocr
             target: cpu
+          - service: agentic
+            context: ./services
+            dockerfile: ./services/ocr-models/agentic/Dockerfile
+            platforms: linux/amd64
           - service: surya-ocr2
             context: ./services
             dockerfile: ./services/ocr-models/surya-ocr2/Dockerfile
@@ -65,7 +69,7 @@ jobs:
           if [[ "$main_sha" != "$GITHUB_SHA" ]]; then
             exit 0
           fi
-          for service in backend frontend paddleocr surya-ocr2; do
+          for service in backend frontend paddleocr surya-ocr2 agentic; do
             image="docker.io/$DOCKERHUB_USERNAME/sripage-$service"
             docker buildx imagetools create --tag "$image:latest" "$image:$GITHUB_SHA"
           done

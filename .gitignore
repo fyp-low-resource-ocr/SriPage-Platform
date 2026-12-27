@@ -51,3 +51,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 !/services/ocr-models/surya-ocr2/.env.prod.example
+!/services/ocr-models/agentic/.env.example
+!/services/ocr-models/agentic/.env.prod.example
+/services/ocr-models/agentic/__pycache__/

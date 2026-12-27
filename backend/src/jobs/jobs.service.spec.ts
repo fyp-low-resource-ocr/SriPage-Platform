@@ -99,40 +99,43 @@ describe('JobsService anonymous ownership', () => {
     expect(repo.find).not.toHaveBeenCalled();
   });
 
-  it('renders the requested PDF page from the current browser’s upload', async () => {
-    const inputObjectKey = `inputs/${owner}/two-pages.pdf`;
-    repo.findOneBy.mockResolvedValue({
-      inputObjectKey,
-      mimeType: 'application/pdf',
-      method: 'vlm',
-      pipeline: { parsedOutput: { pages: 2 } },
-    });
-    let directory = '';
-    jest
-      .mocked(renderPdfPage)
-      .mockImplementationOnce(async (source, output, page) => {
-        directory = dirname(source);
-        expect(await readFile(source, 'utf8')).toBe('pdf');
-        expect(page).toBe(2);
-        await writeFile(`${output}.png`, 'page two');
+  it.each(['vlm', 'agentic'])(
+    'renders the requested %s PDF page from the current browser’s upload',
+    async (method) => {
+      const inputObjectKey = `inputs/${owner}/two-pages.pdf`;
+      repo.findOneBy.mockResolvedValue({
+        inputObjectKey,
+        mimeType: 'application/pdf',
+        method,
+        pipeline: { parsedOutput: { pages: 2 } },
       });
+      let directory = '';
+      jest
+        .mocked(renderPdfPage)
+        .mockImplementationOnce(async (source, output, page) => {
+          directory = dirname(source);
+          expect(await readFile(source, 'utf8')).toBe('pdf');
+          expect(page).toBe(2);
+          await writeFile(`${output}.png`, 'page two');
+        });
 
-    const preview = await service.getPagePreview('job-1', owner, 2);
+      const preview = await service.getPagePreview('job-1', owner, 2);
 
-    expect(repo.findOneBy).toHaveBeenCalledWith({
-      id: 'job-1',
-      ownerTokenHash: owner,
-    });
-    expect(storage.openReadStream).toHaveBeenCalledWith(
-      inputObjectKey,
-      expect.any(AbortSignal),
-    );
-    expect(preview.getHeaders().type).toBe('image/png');
-    expect(await preview.getStream().toArray()).toEqual([
-      Buffer.from('page two'),
-    ]);
-    expect(existsSync(directory)).toBe(false);
-  });
+      expect(repo.findOneBy).toHaveBeenCalledWith({
+        id: 'job-1',
+        ownerTokenHash: owner,
+      });
+      expect(storage.openReadStream).toHaveBeenCalledWith(
+        inputObjectKey,
+        expect.any(AbortSignal),
+      );
+      expect(preview.getHeaders().type).toBe('image/png');
+      expect(await preview.getStream().toArray()).toEqual([
+        Buffer.from('page two'),
+      ]);
+      expect(existsSync(directory)).toBe(false);
+    },
+  );
 
   it('rejects previews for missing jobs and out-of-range pages before reading storage', async () => {
     repo.findOneBy

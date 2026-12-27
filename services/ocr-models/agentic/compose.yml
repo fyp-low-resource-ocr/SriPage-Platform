@@ -1,0 +1,43 @@
+name: sripage-agentic
+services:
+  agentic:
+    build:
+      context: ../..
+      dockerfile: ocr-models/agentic/Dockerfile
+    platform: linux/amd64
+    init: true
+    restart: unless-stopped
+    environment:
+      AGENTIC_MODEL: ${AGENTIC_MODEL:-Qwen/Qwen2.5-VL-7B-Instruct-AWQ}
+      AGENTIC_MAX_PIXELS: ${AGENTIC_MAX_PIXELS:-1003520}
+      AGENTIC_MAX_NEW_TOKENS: ${AGENTIC_MAX_NEW_TOKENS:-1024}
+      AGENTIC_MAX_CORRECTIONS: ${AGENTIC_MAX_CORRECTIONS:-3}
+      AGENTIC_MAX_STEPS: ${AGENTIC_MAX_STEPS:-64}
+      AGENTIC_CPU_OFFLOAD: ${AGENTIC_CPU_OFFLOAD:-0}
+      AGENTIC_TOOL_TIMEOUT: ${AGENTIC_TOOL_TIMEOUT:-180}
+      HF_TOKEN: ${HF_TOKEN:-}
+      HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-0}
+      AGENTIC_API_KEY: "${AGENTIC_API_KEY:?set AGENTIC_API_KEY}"
+      AGENTIC_LAYOUT_URL: "${AGENTIC_LAYOUT_URL:?set AGENTIC_LAYOUT_URL}"
+      AGENTIC_LAYOUT_KEY: "${AGENTIC_LAYOUT_KEY:?set AGENTIC_LAYOUT_KEY}"
+      AGENTIC_OCR_URL: "${AGENTIC_OCR_URL:?set AGENTIC_OCR_URL}"
+      AGENTIC_OCR_KEY: "${AGENTIC_OCR_KEY:?set AGENTIC_OCR_KEY}"
+    ports:
+      - "${AGENTIC_BIND_ADDRESS:-127.0.0.1}:${AGENTIC_PORT:-8003}:8000"
+    volumes:
+      - agentic_model_cache:/home/agent/.cache/huggingface
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30m
+volumes:
+  agentic_model_cache: {}

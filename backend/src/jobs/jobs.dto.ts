@@ -48,7 +48,10 @@ export class CreateJobDto {
   @IsString()
   @IsNotEmpty()
   inputObjectKey!: string;
-  @ApiPropertyOptional({ default: 'non-vlm', enum: ['non-vlm', 'vlm'] })
+  @ApiPropertyOptional({
+    default: 'non-vlm',
+    enum: ['non-vlm', 'vlm', 'agentic'],
+  })
   @IsOptional()
   @IsString()
   method = 'non-vlm';

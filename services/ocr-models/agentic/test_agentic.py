@@ -1,0 +1,145 @@
+import json
+import os
+import unittest
+from io import BytesIO
+from unittest.mock import patch
+
+import httpx
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from app import app
+from contracts import Candidate, Label
+from layout_schema import Annotation, LayoutMetadata, LayoutResult, SourceRender
+from typing import get_args
+
+BOX = (20, 30, 800, 90)
+TEXT = dict(label="Printed text", readable=True, confidence=0.85)
+CLASSIFY = {"regions": [dict(id="p1-r001", **TEXT)]}
+NONE = {"regions": []}
+KEEP = {"decisions": [dict(id="p1-r001", action="keep")]}
+
+
+class FakeModel:
+    def generate(self, prompt, images):
+        return json.dumps(self.answers.pop(0))
+
+    def recognize(self, strategy, metadata, regions):
+        strategy.recognize_text(metadata, regions)
+
+
+class AgenticTest(unittest.TestCase):
+    def setUp(self):
+        self.model = FakeModel()
+        self.calls = 0
+        self.layout = LayoutResult(
+            metadata=LayoutMetadata(id="job", pages=1, name="test", source="test",
+                                    sourceRender=SourceRender(page1Pixels=(100, 100))),
+            annotations=[Annotation(id="p1-r001", label="Handwritten text", page=1,
+                                    readingOrder=1, bbox=BOX, text="")],
+        )
+        self.enterContext(patch.dict(os.environ, AGENTIC_API_KEY="key",
+            AGENTIC_LAYOUT_KEY="layout", AGENTIC_OCR_KEY="ocr",
+            AGENTIC_LAYOUT_URL="http://layout/v1/layout", AGENTIC_OCR_URL="http://ocr/v1/ocr"))
+        self.enterContext(patch("app.Qwen", return_value=self.model))
+        self.client = self.enterContext(TestClient(app))
+        app.state.client = self.enterContext(httpx.Client(transport=httpx.MockTransport(self.tool)))
+
+    def tool(self, request):
+        self.assertEqual(request.headers["authorization"], "Bearer " + request.url.host)
+        result = self.layout
+        if request.url.host == "ocr":
+            self.calls += 1
+            body = request.content.split(b'name="layout"\r\n\r\n')[1].split(b'\r\n')[0]
+            result = LayoutResult.model_validate_json(body)
+            for r in result.annotations:
+                r.text = "සිංහල" if self.calls == 1 else "අලුත්"
+        return httpx.Response(200, content=result.model_dump_json())
+
+    def post(self, *answers, key="key"):
+        self.model.answers = [dict(structure="Single column"), *answers]
+        data = BytesIO()
+        Image.new("RGB", (100, 100)).save(data, format="PNG")
+        return self.client.post("/v1/agentic?document_id=job&name=test&source=test",
+            content=data.getvalue(), headers={"Authorization": "Bearer " + key, "Content-Type": "image/png"})
+
+    def test_contract(self):
+        for label in get_args(Label):
+            Candidate(label=label, bbox=BOX, readable=True)
+        for box in [(10, 0, 1, 9), (-1, 0, 10, 9)]:
+            with self.assertRaises(ValueError):
+                Candidate(**TEXT, bbox=box)
+        self.assertEqual(self.post(key="bad").status_code, 401)
+        self.assertEqual(self.post({}, {}).status_code, 502)
+        result = self.post(CLASSIFY, NONE, KEEP).json()
+        r = LayoutResult.model_validate_json(json.dumps(result["layout"])).annotations[0]
+        self.assertEqual((r.label, r.text, r.ocrConfidence), ("Printed text", "සිංහල", None))
+
+    def test_rollback(self):
+        fix = {"decisions": [dict(id="p1-r001", action="modify_boundary",
+                                  replacements=[dict(**TEXT, bbox=[10, 30, 850, 100])])]}
+        result = self.post(CLASSIFY, NONE, *([fix, dict(accept=False, review=True)] * 3)).json()
+        region = result["layout"]["annotations"][0]
+        self.assertEqual(region["text"], "සිංහල")
+        self.assertTrue(region["reviewRequired"])
+        self.assertEqual(self.calls, 4)
+        self.assertEqual(len(result["agentic"]["regions"][region["id"]]["history"]), 3)
+
+    def test_split(self):
+        split = {"decisions": [dict(id="p1-r001", action="split_region", replacements=[
+            dict(**TEXT, bbox=[20, 30, 400, 90]), dict(**TEXT, bbox=[400, 30, 800, 90])])]}
+        result = self.post(CLASSIFY, NONE, split, dict(accept=True, review=False)).json()
+        self.assertEqual(len(result["layout"]["annotations"]), 2)
+        for t in result["agentic"]["regions"].values():
+            self.assertEqual(t["correctionAttempts"], 1)
+            self.assertTrue(t["history"][0]["accepted"])
+
+    def test_missing_graphic(self):
+        self.layout.annotations.clear()
+        result = self.post(dict(regions=[dict(bbox=BOX, label="Logo", readable=False)]),
+                           dict(decisions=[dict(id="q1", action="keep")])).json()
+        self.assertEqual(self.calls, 0)
+        self.assertEqual(result["agentic"]["regions"]["q1"]["origin"], "qwen")
+
+    def test_merge(self):
+        self.layout.annotations.append(Annotation(id="b", label="Handwritten text", page=1,
+            readingOrder=2, bbox=(20, 100, 800, 150), text=""))
+        classes = {"regions": [dict(id=i, **TEXT) for i in ("p1-r001", "b")]}
+        merge = dict(id="p1-r001", action="merge_regions", other="b",
+                     replacements=[dict(**TEXT, bbox=[20, 30, 800, 150])])
+        result = self.post(classes, NONE, dict(decisions=[merge]), dict(accept=True, review=False)).json()
+        self.assertEqual(len(result["layout"]["annotations"]), 1)
+        history = next(iter(result["agentic"]["regions"].values()))["history"]
+        self.assertEqual(len(history[0]["before"]), 2)
+
+    def test_initial_boundary(self):
+        classes = dict(regions=[dict(id="p1-r001", suggestedBox=[10, 25, 810, 95], **TEXT)])
+        result = self.post(classes, NONE, dict(accept=True, review=False),
+                           dict(decisions=[dict(id="q1", action="keep")])).json()
+        region = result["layout"]["annotations"][0]
+        self.assertEqual(region["text"], "අලුත්")
+        self.assertEqual(region["bbox"], [10, 25, 810, 95])
+
+    def test_invalid_feedback_marks_review(self):
+        result = self.post(CLASSIFY, NONE, {}, {}).json()
+        self.assertTrue(result["layout"]["annotations"][0]["reviewRequired"])
+
+    def test_unavailable_tool(self):
+        with patch("clients.RegionRecognition.parse_layout", side_effect=httpx.ReadTimeout("late")):
+            self.assertEqual(self.post().status_code, 504)
+
+    def test_unrelated_box(self):
+        edit = dict(id="p1-r001", action="modify_boundary",
+                    replacements=[dict(**TEXT, bbox=[0, 800, 400, 980])])
+        result = self.post(CLASSIFY, NONE, dict(decisions=[edit])).json()
+        self.assertEqual(self.calls, 1)
+        self.assertTrue(result["layout"]["annotations"][0]["reviewRequired"])
+
+    def test_cannot_erase_text(self):
+        edit = dict(id="p1-r001", action="modify_boundary",
+                    replacements=[dict(label="Logo", readable=False, bbox=BOX)])
+        result = self.post(CLASSIFY, NONE, dict(decisions=[edit]),
+                           dict(accept=True, review=False), KEEP).json()
+        region = result["layout"]["annotations"][0]
+        self.assertEqual(region["text"], "සිංහල")
+        self.assertTrue(region["reviewRequired"])
