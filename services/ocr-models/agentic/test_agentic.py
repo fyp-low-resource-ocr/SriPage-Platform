@@ -2,13 +2,15 @@ import json
 import os
 import unittest
 from io import BytesIO
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 import httpx
 from fastapi.testclient import TestClient
 from PIL import Image
 
 from app import app
+from model import Qwen
 from contracts import Candidate, Label
 from layout_schema import Annotation, LayoutMetadata, LayoutResult, SourceRender
 from typing import get_args
@@ -26,6 +28,33 @@ class FakeModel:
 
     def recognize(self, strategy, metadata, regions):
         strategy.recognize_text(metadata, regions)
+
+
+class QwenLoadingTest(unittest.TestCase):
+    def setUp(self):
+        transformers = Mock()
+        self.enterContext(patch.dict("sys.modules", torch=Mock(), transformers=transformers))
+        self.config = SimpleNamespace(quantization_config={
+            "bits": 4, "quant_method": "awq", "modules_to_not_convert": ["visual"],
+        })
+        transformers.AutoConfig.from_pretrained.return_value = self.config
+        self.load = transformers.Qwen2_5_VLForConditionalGeneration.from_pretrained
+        self.loading = {"missing_keys": [], "unexpected_keys": []}
+        self.load.return_value = Mock(), self.loading
+
+    def test_preserves_dense_output_and_vision_layers(self):
+        Qwen()
+        kwargs = self.load.call_args.kwargs
+        self.assertTrue(kwargs["output_loading_info"])
+        self.assertEqual(kwargs["config"].quantization_config["modules_to_not_convert"],
+                         ["visual", "lm_head"])
+
+    def test_rejects_output_layer_mismatch_at_startup(self):
+        for key, name in (("missing_keys", "lm_head.qweight"),
+                          ("unexpected_keys", "lm_head.weight")):
+            with self.subTest(key=key), patch.dict(self.loading, {key: [name]}):
+                with self.assertRaisesRegex(RuntimeError, "output layer mismatch"):
+                    Qwen()
 
 
 class AgenticTest(unittest.TestCase):
