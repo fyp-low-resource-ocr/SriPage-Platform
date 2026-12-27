@@ -1,3 +1,4 @@
+import logging
 import os
 from pathlib import Path
 
@@ -54,6 +55,9 @@ class Qwen:
         inputs = self.processor(text=[text], images=images, return_tensors="pt").to("cuda")
         n = inputs.input_ids.shape[1]
         if n + self.tokens > 8192:
+            logging.getLogger("uvicorn.error").warning(
+                "Agentic context limit exceeded input_tokens=%d reserved_tokens=%d", n, self.tokens,
+            )
             return ""
         with torch.inference_mode():
             output = self.model.generate(
