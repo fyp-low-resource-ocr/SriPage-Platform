@@ -1,12 +1,13 @@
 import json
 import os
+from time import perf_counter_ns
 from math import ceil, floor
 from typing import get_args
 
 from pydantic import ValidationError
 
 from contracts import (
-    Audit, Candidate, Classes, Decision, Event, Feedback, Label, Missing, Overview, Result, Snapshot, Trace,
+    Audit, Candidate, Classes, Decision, Event, Feedback, Label, Missing, Overview, Result, Snapshot, ToolCall, Trace,
     Verdict, positive,
 )
 from layout_schema import Annotation
@@ -71,10 +72,23 @@ class Controller:
         self.steps = int(os.getenv("AGENTIC_MAX_STEPS", "64"))
         self.limit = min(3, max(0, int(os.getenv("AGENTIC_MAX_CORRECTIONS", "3"))))
         self.trace = {}
+        self.calls = []
         self.readable = {}
         self.serial = 0
         self.initial_edits = []
         self.structure = ""
+
+    def record(self, tool, start, inputs=(), outputs=(), **details):
+        call = ToolCall(tool=tool, inputs=[r.id for r in inputs], outputs=[r.id for r in outputs],
+                        durationMs=(perf_counter_ns() - start) // 1_000_000, **details)
+        self.calls.append(call)
+        return call
+
+    def crop(self, region):
+        start = perf_counter_ns()
+        image = crop_region(self.page, region.bbox)
+        self.record("crop_region", start, [region])
+        return image
 
     def ask(self, schema, instruction, data, focus=()):
         prompt = self.structure + "\n" + instruction + "\nFirst image is the page. Following crops are in input order.\n"
@@ -83,7 +97,7 @@ class Controller:
             if self.steps <= 0:
                 return None
             self.steps -= 1
-            images = [self.page, *(crop_region(self.page, r.bbox) for r in focus)]
+            images = [self.page, *(self.crop(r) for r in focus)]
             try:
                 return schema.model_validate_json(self.model.generate(prompt, images))
             except ValidationError:
@@ -106,7 +120,10 @@ class Controller:
     def recognize(self, regions):
         selected = [r for r in regions if self.readable[r.id]]
         if selected:
+            start = perf_counter_ns()
             self.model.recognize(self.strategy, self.layout.metadata, selected)
+            self.record("recognize_text", start, selected, selected,
+                        characters=sum(len(r.text) for r in selected))
 
     def classify(self, batch):
         answer = self.ask(
@@ -148,35 +165,42 @@ class Controller:
         for c in answer.regions:
             if any(duplicate(r.bbox, c.bbox) for r in self.regions):
                 continue
+            start = perf_counter_ns()
             r = self.create(c)
             # Insert additions without reordering the existing multi-column layout.
             index = next((i for i, item in enumerate(self.regions)
                           if (item.bbox[1], item.bbox[0]) > (r.bbox[1], r.bbox[0])), len(self.regions))
             self.regions.insert(index, r)
+            self.record("add_region", start, outputs=[r], outcome="accepted")
             self.trace[r.id] = Trace(
                 origin="qwen", classificationConfidence=c.confidence,
                 history=[Event(operation="add_region", before=[], after=[snapshot(r)], accepted=True)],
             )
 
     def correct(self, current, decision):
+        start = perf_counter_ns()
         old = [current]
         specs = decision.replacements
         action = decision.action
         if action == "merge_regions":
             other = next((r for r in self.regions if r.id == decision.other), None)
             if other is None or other is current or other.parentId != current.parentId:
+                self.record(action, start, old, outcome="rejected")
                 current.reviewRequired = True
                 return []
             old.append(other)
         ids = {r.id for r in old}
         attempts = max(self.trace[r.id].correctionAttempts for r in old)
         if attempts >= self.limit or not valid_replacement(action, old, specs, self.regions):
+            self.record(action, start, old, outcome="rejected")
             for r in old:
                 r.reviewRequired = True
             return []
         proposed = [self.create(c) for c in specs]
         for r in proposed:
             r.parentId = current.parentId
+        # Time only the edit. OCR and visual verification run separately.
+        edit = self.record(action, start, old, proposed, outcome="rejected")
         self.recognize(proposed)
         event = Event(operation=action, before=list(map(snapshot, old)),
                       after=list(map(snapshot, proposed)), accepted=False)
@@ -199,6 +223,7 @@ class Controller:
                 r.reviewRequired = True
             return old if attempts + 1 < self.limit and verdict else []
 
+        edit.outcome = "accepted"
         history = []
         for r in old:
             for item in self.trace.pop(r.id).history:
@@ -258,7 +283,9 @@ class Controller:
                             'Return {"structure":"..."} without any transcription.', {})
         if overview:
             self.structure = "Visual context: " + overview.structure
+        start = perf_counter_ns()
         self.layout = self.strategy.parse_layout()
+        self.record("parse_layout", start, outputs=self.layout.annotations)
         self.regions = self.layout.annotations
         if self.layout.metadata.sourceRender.page1Pixels != self.page.size:
             raise ValueError("Page dimension mismatch")
@@ -285,4 +312,4 @@ class Controller:
         self.feedback()
         for order, r in enumerate(self.regions, 1):
             r.readingOrder = order
-        return Result(layout=self.layout, agentic=Audit(model=MODEL, regions=self.trace))
+        return Result(layout=self.layout, agentic=Audit(model=MODEL, regions=self.trace, calls=self.calls))

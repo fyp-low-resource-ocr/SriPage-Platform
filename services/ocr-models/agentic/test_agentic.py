@@ -75,6 +75,14 @@ class AgenticTest(unittest.TestCase):
         r = LayoutResult.model_validate_json(json.dumps(result["layout"])).annotations[0]
         self.assertEqual((r.label, r.text, r.ocrConfidence), ("Printed text", "සිංහල", None))
 
+    def test_call_order_and_retries(self):
+        calls = self.post({}, CLASSIFY, NONE, KEEP).json()["agentic"]["calls"]
+        self.assertEqual([c["tool"] for c in calls], [
+            "parse_layout", "crop_region", "crop_region", "recognize_text", "crop_region"])
+        self.assertEqual(calls[3]["characters"], len("සිංහල"))
+        self.assertEqual(calls[3]["inputs"], ["p1-r001"])
+        self.assertTrue(all(c["durationMs"] >= 0 for c in calls))
+
     def test_rollback(self):
         fix = {"decisions": [dict(id="p1-r001", action="modify_boundary",
                                   replacements=[dict(**TEXT, bbox=[10, 30, 850, 100])])]}
@@ -83,6 +91,8 @@ class AgenticTest(unittest.TestCase):
         self.assertEqual(region["text"], "සිංහල")
         self.assertTrue(region["reviewRequired"])
         self.assertEqual(self.calls, 4)
+        edits = [c for c in result["agentic"]["calls"] if c["tool"] == "modify_boundary"]
+        self.assertEqual([c["outcome"] for c in edits], ["rejected"] * 3)
         self.assertEqual(len(result["agentic"]["regions"][region["id"]]["history"]), 3)
 
     def test_split(self):

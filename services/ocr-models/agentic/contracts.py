@@ -82,7 +82,18 @@ class Trace(LayoutModel):
     history: list[Event] = Field(default_factory=list)
 
 
+class ToolCall(LayoutModel):
+    tool: Literal["parse_layout", "crop_region", "recognize_text", "add_region",
+                  "modify_boundary", "split_region", "merge_regions"]
+    inputs: list[str]
+    outputs: list[str]
+    durationMs: int = Field(ge=0)
+    outcome: Literal["completed", "accepted", "rejected"] = "completed"
+    characters: int | None = Field(default=None, ge=0)
+
+
 class Audit(LayoutModel):
+    calls: list[ToolCall] = Field(default_factory=list)
     model: str
     regions: dict[str, Trace]
 

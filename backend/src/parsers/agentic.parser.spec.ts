@@ -94,6 +94,17 @@ describe('Agentic parser', () => {
     request.mockResolvedValue(result);
   });
   it('keeps histories page-local and cleans temporary files', async () => {
+    const call = {
+      tool: 'recognize_text',
+      inputs: ['old'],
+      outputs: ['p1-r001'],
+      durationMs: 42,
+      outcome: 'completed',
+    };
+    request.mockResolvedValue({
+      ...result,
+      agentic: { ...result.agentic, calls: [call] },
+    });
     let dir = '';
     (execFile as unknown as jest.Mock).mockImplementation(
       (
@@ -123,6 +134,10 @@ describe('Agentic parser', () => {
           ],
         },
         agentic: {
+          calls: [
+            { page: 1, inputs: ['p1-history-old'] },
+            { page: 2, outputs: ['p2-r001'] },
+          ],
           regions: {
             'p2-r001': {
               history: [

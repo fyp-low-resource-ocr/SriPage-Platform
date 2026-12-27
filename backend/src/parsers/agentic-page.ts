@@ -39,14 +39,36 @@ const trace = z.strictObject({
     }),
   ),
 });
+const toolCall = z.strictObject({
+  tool: z.enum([
+    'parse_layout',
+    'crop_region',
+    'recognize_text',
+    'add_region',
+    'modify_boundary',
+    'split_region',
+    'merge_regions',
+  ]),
+  inputs: z.array(z.string()),
+  outputs: z.array(z.string()),
+  durationMs: z.int().nonnegative(),
+  characters: z.int().nonnegative().optional(),
+  outcome: z.enum(['completed', 'accepted', 'rejected']),
+});
 const response = z.strictObject({
   layout: layoutResponse,
   agentic: z.strictObject({
     model: z.string().min(1),
+    calls: z.array(toolCall).optional(),
     regions: z.record(z.string(), trace),
   }),
 });
-export type AgenticAudit = z.infer<typeof response>['agentic'];
+export type AgenticAudit = Omit<
+  z.infer<typeof response>['agentic'],
+  'calls'
+> & {
+  calls?: (z.infer<typeof toolCall> & { page: number })[];
+};
 
 export function parseAgenticPage(raw: unknown, page: number) {
   const { layout, agentic } = response.parse(raw);
@@ -87,7 +109,14 @@ export function parseAgenticPage(raw: unknown, page: number) {
         region.parentId === undefined ? undefined : ids.get(region.parentId),
     };
   });
+  const regionId = (id: string) => ids.get(id) ?? `p${page}-history-${id}`;
   return {
+    calls: agentic.calls?.map((call) => ({
+      ...call,
+      page,
+      inputs: call.inputs.map(regionId),
+      outputs: call.outputs.map(regionId),
+    })),
     metadata: layout.metadata,
     annotations,
     model: agentic.model,
