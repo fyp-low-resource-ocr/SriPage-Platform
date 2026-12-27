@@ -24,7 +24,8 @@ KEEP = {"decisions": [dict(id="p1-r001", action="keep")]}
 
 class FakeModel:
     def generate(self, prompt, images):
-        return json.dumps(self.answers.pop(0))
+        answer = self.answers.pop(0)
+        return answer if isinstance(answer, str) else json.dumps(answer)
 
     def recognize(self, strategy, metadata, regions):
         strategy.recognize_text(metadata, regions)
@@ -162,6 +163,33 @@ class AgenticTest(unittest.TestCase):
     def test_invalid_feedback_marks_review(self):
         result = self.post(CLASSIFY, NONE, {}, {}).json()
         self.assertTrue(result["layout"]["annotations"][0]["reviewRequired"])
+
+    def test_retries_missing_ids_and_accepts_fenced_json(self):
+        response = self.post(NONE, "```json\n" + json.dumps(CLASSIFY) + "\n```", NONE, KEEP)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.calls, 1)
+
+    def test_private_model_output_is_not_logged(self):
+        with self.assertLogs("uvicorn.error") as logs:
+            response = self.post("private content", "private content")
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(response.headers["X-Agentic-Stage"], "qwen")
+        self.assertIn("task=Classes", " ".join(logs.output))
+        self.assertNotIn("private content", " ".join(logs.output) + response.text)
+
+    def test_upstream_status_without_private_details(self):
+        for stage in ("layout", "ocr"):
+            request = httpx.Request("POST", "http://internal/?name=private")
+            error = httpx.HTTPStatusError("private", request=request, response=httpx.Response(401))
+            method = "parse_layout" if stage == "layout" else "recognize_text"
+            with patch("clients.RegionRecognition." + method, side_effect=error), self.assertLogs(
+                "uvicorn.error", level="ERROR"
+            ) as logs:
+                response = self.post(CLASSIFY, NONE)
+            self.assertEqual(response.status_code, 502)
+            self.assertEqual(response.headers["X-Agentic-Stage"], stage)
+            self.assertIn("upstream_status=401", logs.output[0])
+            self.assertNotIn("private", logs.output[0] + response.text)
 
     def test_unavailable_tool(self):
         with patch("clients.RegionRecognition.parse_layout", side_effect=httpx.ReadTimeout("late")):

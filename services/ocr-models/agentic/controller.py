@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 from time import perf_counter_ns
 from math import ceil, floor
@@ -16,6 +17,7 @@ from model import MODEL
 CLASS = '{"label":"Printed text","readable":true,"confidence":0.9}'
 CANDIDATE = '{"bbox":[10,20,300,80],' + CLASS[1:]
 BATCH = 6
+logger = logging.getLogger("uvicorn.error")
 
 
 def crop_region(page, bbox):
@@ -91,16 +93,34 @@ class Controller:
         return image
 
     def ask(self, schema, instruction, data, focus=()):
+        self.stage = "qwen"
         prompt = self.structure + "\n" + instruction + "\nFirst image is the page. Following crops are in input order.\n"
         prompt += json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-        for _ in range(2):
+        for attempt in (1, 2):
             if self.steps <= 0:
+                logger.warning("Agentic step budget exhausted task=%s", schema.__name__)
                 return None
             self.steps -= 1
             images = [self.page, *(self.crop(r) for r in focus)]
+            raw = ""
             try:
-                return schema.model_validate_json(self.model.generate(prompt, images))
-            except ValidationError:
+                raw = self.model.generate(prompt, images).strip()
+                if raw.startswith(("```json", "```\n")) and raw.endswith("```"):
+                    raw = raw[3:-3].removeprefix("json").strip()
+                answer = schema.model_validate_json(raw)
+                if schema is Classes and (
+                    len(answer.regions) != len(focus)
+                    or {c.id for c in answer.regions} != {r.id for r in focus}
+                ):
+                    logger.warning("Agentic classification ID mismatch attempt=%d expected=%d received=%d",
+                                   attempt, len(focus), len(answer.regions))
+                    prompt += "\nReturn every input ID exactly once, unchanged."
+                    continue
+                return answer
+            except ValidationError as exc:
+                error = exc.errors(include_input=False, include_context=False)[0]
+                logger.warning("Agentic invalid response task=%s attempt=%d type=%s length=%d",
+                               schema.__name__, attempt, error["type"], len(raw))
                 prompt += "\nInvalid response. Follow the JSON format exactly."
             finally:
                 for image in images[1:]:
@@ -121,6 +141,7 @@ class Controller:
         selected = [r for r in regions if self.readable[r.id]]
         if selected:
             start = perf_counter_ns()
+            self.stage = "ocr"
             self.model.recognize(self.strategy, self.layout.metadata, selected)
             self.record("recognize_text", start, selected, selected,
                         characters=sum(len(r.text) for r in selected))
@@ -134,9 +155,9 @@ class Controller:
             'Only for clearly clipped or excessive boxes include "suggestedBox":[x1,y1,x2,y2].',
             [{"id": r.id, "bbox": r.bbox} for r in batch], batch,
         )
-        items = {c.id: c for c in answer.regions} if answer else {}
-        if not answer or len(answer.regions) != len(batch) or items.keys() != {r.id for r in batch}:
+        if answer is None:
             raise ValueError("Incomplete Agentic classification")
+        items = {c.id: c for c in answer.regions}
         for r in batch:
             c = items[r.id]
             r.label, r.text, r.reviewRequired = c.label, "", False
@@ -284,6 +305,7 @@ class Controller:
         if overview:
             self.structure = "Visual context: " + overview.structure
         start = perf_counter_ns()
+        self.stage = "layout"
         self.layout = self.strategy.parse_layout()
         self.record("parse_layout", start, outputs=self.layout.annotations)
         self.regions = self.layout.annotations
@@ -312,4 +334,5 @@ class Controller:
         self.feedback()
         for order, r in enumerate(self.regions, 1):
             r.readingOrder = order
+        self.stage = "result"
         return Result(layout=self.layout, agentic=Audit(model=MODEL, regions=self.trace, calls=self.calls))

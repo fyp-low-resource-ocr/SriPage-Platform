@@ -1,5 +1,7 @@
 import asyncio
+import logging
 import os
+import traceback
 from contextlib import asynccontextmanager
 from hmac import compare_digest
 from io import BytesIO
@@ -32,6 +34,7 @@ async def lifespan(app):
         yield
 
 
+logger = logging.getLogger("uvicorn.error")
 app = FastAPI(title="SriPage Agentic OCR", lifespan=lifespan)
 bearer = HTTPBearer(auto_error=False)
 formats = {"image/png": "PNG", "image/jpeg": "JPEG"}
@@ -52,12 +55,23 @@ def process(data, mime, params):
         raise HTTPException(422, "Invalid page") from exc
     with page:
         strategy = RegionRecognition(app.state.client, data, mime, params)
+        controller = None
         try:
-            return Controller(app.state.model, strategy, page).run()
-        except httpx.TimeoutException as exc:
-            raise HTTPException(504, "OCR tool timed out") from exc
+            controller = Controller(app.state.model, strategy, page)
+            return controller.run()
         except (ValueError, httpx.HTTPError) as exc:
-            raise HTTPException(502, "Invalid or unavailable model response") from exc
+            stage = controller.stage if controller else "configuration"
+            status = 504 if isinstance(exc, httpx.TimeoutException) else 502
+            upstream = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+            # Exception messages can contain document text, request URLs or credentials.
+            frames = traceback.extract_tb(exc.__traceback__)
+            origin = next((f for f in reversed(frames) if os.path.dirname(f.filename) == os.path.dirname(__file__)),
+                          frames[-1])
+            logger.error("Agentic HTTP %d stage=%s error=%s upstream_status=%s at=%s:%d",
+                         status, stage, type(exc).__name__, upstream,
+                         os.path.basename(origin.filename), origin.lineno)
+            raise HTTPException(status, f"Agentic {stage} failed",
+                                headers={"X-Agentic-Stage": stage}) from exc
 
 
 @app.post("/v1/agentic", response_model_exclude_none=True)

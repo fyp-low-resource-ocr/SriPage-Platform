@@ -124,6 +124,14 @@ export function parseAgenticPage(raw: unknown, page: number) {
   };
 }
 
+const failureStages = new Map([
+  ['layout', 'Layout parsing'],
+  ['ocr', 'Text recognition'],
+  ['qwen', 'Qwen inference'],
+  ['result', 'Result validation'],
+  ['configuration', 'Service configuration'],
+]);
+
 // Long reasoning runs can exceed the built-in fetch headers timeout.
 export function requestAgenticPage(
   url: URL,
@@ -149,9 +157,12 @@ export function requestAgenticPage(
       (res) => {
         res.on('error', reject);
         if (res.statusCode !== 200) {
+          const header = res.headers['x-agentic-stage'];
+          const stage = typeof header === 'string' && failureStages.get(header);
           reject(
             new ParserStepError(
-              `Agentic service returned HTTP ${res.statusCode} on page ${page}.`,
+              `Agentic service returned HTTP ${res.statusCode} on page ${page}.` +
+                (stage ? ` ${stage} failed.` : ''),
             ),
           );
           res.destroy();
