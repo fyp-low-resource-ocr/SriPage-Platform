@@ -68,7 +68,7 @@ class AgenticTest(unittest.TestCase):
             annotations=[Annotation(id="p1-r001", label="Handwritten text", page=1,
                                     readingOrder=1, bbox=BOX, text="")],
         )
-        self.enterContext(patch.dict(os.environ, AGENTIC_API_KEY="key",
+        self.enterContext(patch.dict(os.environ, AGENTIC_API_KEY="key", AGENTIC_LOG_INVALID_OUTPUT="0",
             AGENTIC_LAYOUT_KEY="layout", AGENTIC_OCR_KEY="ocr",
             AGENTIC_LAYOUT_URL="http://layout/v1/layout", AGENTIC_OCR_URL="http://ocr/v1/ocr"))
         self.enterContext(patch("app.Qwen", return_value=self.model))
@@ -176,6 +176,15 @@ class AgenticTest(unittest.TestCase):
         self.assertEqual(response.headers["X-Agentic-Stage"], "qwen")
         self.assertIn("task=Classes", " ".join(logs.output))
         self.assertNotIn("private content", " ".join(logs.output) + response.text)
+
+    def test_log_rejected_outputs_when_enabled(self):
+        invalid = "```json\n[]\n```"
+        with patch.dict(os.environ, AGENTIC_LOG_INVALID_OUTPUT="1"), self.assertLogs("uvicorn.error") as logs:
+            response = self.post(invalid, NONE)
+        self.assertEqual(response.status_code, 502)
+        self.assertIn(f"output={invalid!r}", logs.output[0])
+        self.assertIn(f"output={json.dumps(NONE)!r}", logs.output[1])
+        self.assertNotIn("output=", response.text)
 
     def test_upstream_status_without_private_details(self):
         for stage in ("layout", "ocr"):

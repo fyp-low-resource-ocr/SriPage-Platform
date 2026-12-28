@@ -71,6 +71,7 @@ def valid_replacement(action, old, specs, regions):
 class Controller:
     def __init__(self, model, strategy, page):
         self.model, self.strategy, self.page = model, strategy, page
+        self.log_invalid_output = os.getenv("AGENTIC_LOG_INVALID_OUTPUT", "0") == "1"
         self.steps = int(os.getenv("AGENTIC_MAX_STEPS", "64"))
         self.limit = min(3, max(0, int(os.getenv("AGENTIC_MAX_CORRECTIONS", "3"))))
         self.trace = {}
@@ -92,6 +93,11 @@ class Controller:
         self.record("crop_region", start, [region])
         return image
 
+    def invalid_output(self, output):
+        if self.log_invalid_output:
+            return f" output={output!r}"
+        return ""
+
     def ask(self, schema, instruction, data, focus=()):
         self.stage = "qwen"
         prompt = self.structure + "\n" + instruction + "\nFirst image is the page. Following crops are in input order.\n"
@@ -102,9 +108,10 @@ class Controller:
                 return None
             self.steps -= 1
             images = [self.page, *(self.crop(r) for r in focus)]
-            raw = ""
+            output = ""
             try:
-                raw = self.model.generate(prompt, images).strip()
+                output = self.model.generate(prompt, images)
+                raw = output.strip()
                 if raw.startswith(("```json", "```\n")) and raw.endswith("```"):
                     raw = raw[3:-3].removeprefix("json").strip()
                 answer = schema.model_validate_json(raw)
@@ -112,15 +119,17 @@ class Controller:
                     len(answer.regions) != len(focus)
                     or {c.id for c in answer.regions} != {r.id for r in focus}
                 ):
-                    logger.warning("Agentic classification ID mismatch attempt=%d expected=%d received=%d",
-                                   attempt, len(focus), len(answer.regions))
+                    logger.warning("Agentic classification ID mismatch attempt=%d expected=%d received=%d%s",
+                                   attempt, len(focus), len(answer.regions),
+                                   self.invalid_output(output))
                     prompt += "\nReturn every input ID exactly once, unchanged."
                     continue
                 return answer
             except ValidationError as exc:
                 error = exc.errors(include_input=False, include_context=False)[0]
-                logger.warning("Agentic invalid response task=%s attempt=%d type=%s length=%d",
-                               schema.__name__, attempt, error["type"], len(raw))
+                logger.warning("Agentic invalid response task=%s attempt=%d type=%s length=%d%s",
+                               schema.__name__, attempt, error["type"], len(output),
+                               self.invalid_output(output))
                 prompt += "\nInvalid response. Follow the JSON format exactly."
             finally:
                 for image in images[1:]:
