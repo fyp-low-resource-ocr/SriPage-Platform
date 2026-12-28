@@ -42,6 +42,13 @@ docker compose --env-file .env.full -f docker-compose.full.yml up -d
 docker compose --env-file .env.full -f docker-compose.full.yml ps
 ```
 
+To build the full stack from this checkout, use [docker-compose.full.build.yml](./docker-compose.full.build.yml) with the same `.env.full`. You can skip the Docker Hub namespace and image tags. Compose builds the frontend, backend, worker, PaddleOCR, Surya, and Agentic locally and uses published images for PostgreSQL, Redis, and Silo. Both Compose files share the same project and volumes by default.
+
+```bash
+docker compose --env-file .env.full -f docker-compose.full.build.yml up -d --build
+docker compose --env-file .env.full -f docker-compose.full.build.yml ps
+```
+
 Open the configured `FRONTEND_ORIGIN`. The worker and Agentic start once PaddleOCR and Surya are healthy. The worker can process other methods while Agentic loads Qwen. Surya downloads the base model and adapter from Hugging Face on first startup and caches them in a named volume. Only the frontend and Silo S3 API publish host ports.
 
 ## Agentic OCR
